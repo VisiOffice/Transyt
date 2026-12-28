@@ -8,6 +8,7 @@ import type {
   EventFiltersResponse,
   EventsResponse,
   MeResponse,
+  OrgMember,
   Project,
   ProviderAccount,
   ProvidersCatalog,
@@ -421,12 +422,24 @@ export function useUpdateOrganization() {
   });
 }
 
+export function useOrgMembers(enabled = true) {
+  return useQuery({
+    queryKey: ["org-members"],
+    queryFn: async () => {
+      const res = await apiRequest<{ members: OrgMember[] }>("/organization/members");
+      return res.members || [];
+    },
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useInviteMember() {
   return useMutation({
-    mutationFn: (email: string) =>
-      apiRequest<{ status: string; email: string }>("/invitations", {
+    mutationFn: (sub: string) =>
+      apiRequest<{ status: string; sub: string; name: string; email: string }>("/invitations", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ sub }),
       }),
   });
 }

@@ -142,8 +142,21 @@ func (s *Server) handleUpdateOrganization(w http.ResponseWriter, r *http.Request
 	})
 }
 
+func (s *Server) handleListOrgMembers(w http.ResponseWriter, r *http.Request) {
+	p := mustPrincipal(r)
+	members, err := s.dir.ListOrgMembers(r.Context(), p.OrgID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"members": members,
+	})
+}
+
 // handleCreateInvitation delegates teammate invitations to the active OrganisationDirectory
-// (for Visi Accounts: POST /api/apps/organisation-invitations).
+// (for Visi Accounts: POST /api/apps/organisation-invitations), restricted strictly to
+// existing members already in the organisation's Accounts roster.
 func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) {
 	p := mustPrincipal(r)
 	if !p.IsAdmin() {
@@ -155,22 +168,42 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
+		Sub   string `json:"sub"`
 		Email string `json:"email"`
 	}
 	if err := decodeJSON(r, "invitation", &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	email := strings.TrimSpace(body.Email)
-	if email == "" || !strings.Contains(email, "@") {
-		writeError(w, http.StatusUnprocessableEntity, "valid email is required")
+
+	members, err := s.dir.ListOrgMembers(r.Context(), p.OrgID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to verify organisation members: "+err.Error())
 		return
 	}
 
-	err := s.dir.InviteMember(r.Context(), directory.InviteRequest{
+	var matched *directory.Member
+	targetSub := strings.TrimSpace(body.Sub)
+	targetEmail := strings.TrimSpace(body.Email)
+	for i := range members {
+		if targetSub != "" && members[i].Sub == targetSub {
+			matched = &members[i]
+			break
+		}
+		if targetEmail != "" && strings.EqualFold(members[i].Email, targetEmail) {
+			matched = &members[i]
+			break
+		}
+	}
+	if matched == nil || matched.Email == "" {
+		writeError(w, http.StatusUnprocessableEntity, "member must be selected from existing Visi Accounts organisation members")
+		return
+	}
+
+	err = s.dir.InviteMember(r.Context(), directory.InviteRequest{
 		OrgID:      p.OrgID,
 		InviterSub: p.Sub,
-		Email:      email,
+		Email:      matched.Email,
 		OpenURL:    s.cfg.AppPublicURL,
 	})
 	if err != nil {
@@ -179,7 +212,9 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"status": "invited",
-		"email":  email,
+		"sub":    matched.Sub,
+		"name":   matched.Name,
+		"email":  matched.Email,
 	})
 }
 

@@ -82,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 
 	apiMux.HandleFunc("GET /api/v1/organization", s.handleGetOrganization)
 	apiMux.HandleFunc("PATCH /api/v1/organization", s.handleUpdateOrganization)
+	apiMux.HandleFunc("GET /api/v1/organization/members", s.handleListOrgMembers)
 	apiMux.HandleFunc("POST /api/v1/invitations", s.handleCreateInvitation)
 
 	apiMux.HandleFunc("GET /api/v1/projects", s.handleListProjects)

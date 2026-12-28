@@ -6,6 +6,14 @@ export interface OrgMembership {
   app_enabled: boolean;
 }
 
+export interface OrgMember {
+  sub: string;
+  name: string;
+  email: string;
+  role: string;
+  joined_at?: string;
+}
+
 export interface MeResponse {
   sub: string;
   email: string;

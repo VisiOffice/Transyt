@@ -54,6 +54,10 @@ func (d *DefaultDirectory) GetUserOrg(_ context.Context, _ string, orgID uuid.UU
 	}, nil
 }
 
+func (d *DefaultDirectory) ListOrgMembers(_ context.Context, _ uuid.UUID) ([]Member, error) {
+	return []Member{}, nil
+}
+
 func (d *DefaultDirectory) InviteMember(_ context.Context, _ InviteRequest) error {
 	return ErrInvitesUnsupported
 }

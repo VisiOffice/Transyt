@@ -30,11 +30,12 @@ import {
 } from "@astryxdesign/core/DropdownMenu";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
-import { TextInput } from "@astryxdesign/core/TextInput";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { Link } from "@astryxdesign/core/Link";
 import { useToast } from "@astryxdesign/core/Toast";
-import { useInviteMember, useMe, useProjects, useSwitchOrg } from "../api/hooks";
+import { useInviteMember, useMe, useOrgMembers, useProjects, useSwitchOrg } from "../api/hooks";
 import { setStoredAdminToken } from "../api/client";
 
 const PLATFORM_NAV = [
@@ -70,7 +71,10 @@ export function AppLayout() {
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
+  const [selectedMemberSub, setSelectedMemberSub] = useState("");
+  const { data: orgMembers, isLoading: membersLoading } = useOrgMembers(
+    Boolean(inviteOpen && me?.supports_invites)
+  );
 
   const isSelected = (path: string) => {
     if (path === "/") return location.pathname === "/";
@@ -86,13 +90,15 @@ export function AppLayout() {
     window.location.reload();
   };
 
+  const invitableMembers = (orgMembers || []).filter((m) => m.sub !== me?.sub);
+
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
+    if (!selectedMemberSub) return;
     try {
-      await inviteMember.mutateAsync(inviteEmail.trim());
-      showToast({ body: `Invitation sent to ${inviteEmail.trim()}` });
-      setInviteEmail("");
+      const res = await inviteMember.mutateAsync(selectedMemberSub);
+      showToast({ body: `Invitation sent to ${res.name || res.email}` });
+      setSelectedMemberSub("");
       setInviteOpen(false);
     } catch (err) {
       showToast({
@@ -322,22 +328,39 @@ export function AppLayout() {
         </div>
       </AppShell>
 
-      <Dialog isOpen={inviteOpen} onOpenChange={setInviteOpen} width={440} purpose="form">
+      <Dialog isOpen={inviteOpen} onOpenChange={setInviteOpen} width={460} purpose="form">
         <DialogHeader
-          title="Invite teammate"
-          subtitle="Send an invitation through Visi Accounts to join this organisation."
+          title="Invite organisation member"
+          subtitle="Choose an existing member from your Visi Accounts organisation."
           onOpenChange={setInviteOpen}
         />
         <form onSubmit={handleInvite}>
           <Stack gap={4} padding={4}>
-            <TextInput
-              label="Email address"
-              type="email"
-              value={inviteEmail}
-              onChange={setInviteEmail}
-              placeholder="teammate@company.com"
+            <Selector
+              label="Organisation member"
+              value={selectedMemberSub}
+              onChange={setSelectedMemberSub}
+              isLoading={membersLoading}
+              placeholder={
+                invitableMembers.length > 0
+                  ? "Select a member…"
+                  : "No other members in this organisation"
+              }
+              isDisabled={invitableMembers.length === 0}
+              options={invitableMembers.map((m) => ({
+                value: m.sub,
+                label: m.name || m.email,
+                description: `${m.email} · ${m.role}`,
+              }))}
               isRequired
             />
+            <Text type="supporting" color="secondary">
+              Need to add someone new to {activeOrgName}?{" "}
+              <Link href="https://accounts.visioffice.app/admin/apps" target="_blank">
+                Manage members in Visi Accounts
+              </Link>
+              .
+            </Text>
             <HStack gap={2} justify="end">
               <Button
                 variant="secondary"
@@ -348,6 +371,7 @@ export function AppLayout() {
                 type="submit"
                 variant="primary"
                 label="Send invite"
+                isDisabled={!selectedMemberSub}
                 isLoading={inviteMember.isPending}
               />
             </HStack>

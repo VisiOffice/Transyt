@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
+import { Link } from "@astryxdesign/core/Link";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
 import { Card } from "@astryxdesign/core/Card";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { useToast } from "@astryxdesign/core/Toast";
-import { useInviteMember, useMe, useUpdateOrganization } from "../api/hooks";
+import { useInviteMember, useMe, useOrgMembers, useUpdateOrganization } from "../api/hooks";
 
 const COMMON_TIMEZONES = [
   "UTC",
@@ -30,10 +31,13 @@ export default function SettingsPage() {
   const { data: me } = useMe();
   const updateOrg = useUpdateOrganization();
   const invite = useInviteMember();
+  const { data: orgMembers, isLoading: membersLoading } = useOrgMembers(
+    Boolean(me?.supports_invites)
+  );
 
   const [orgName, setOrgName] = useState("");
   const [timezone, setTimezone] = useState("America/Chicago");
-  const [inviteEmail, setInviteEmail] = useState("");
+  const [selectedMemberSub, setSelectedMemberSub] = useState("");
 
   useEffect(() => {
     if (me?.organization) {
@@ -41,6 +45,8 @@ export default function SettingsPage() {
       setTimezone(me.organization.timezone || "America/Chicago");
     }
   }, [me]);
+
+  const invitableMembers = (orgMembers || []).filter((m) => m.sub !== me?.sub);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,11 +60,11 @@ export default function SettingsPage() {
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
+    if (!selectedMemberSub) return;
     try {
-      await invite.mutateAsync(inviteEmail.trim());
-      showToast({ body: `Invitation sent to ${inviteEmail.trim()}` });
-      setInviteEmail("");
+      const res = await invite.mutateAsync(selectedMemberSub);
+      showToast({ body: `Invitation sent to ${res.name || res.email}` });
+      setSelectedMemberSub("");
     } catch (err) {
       showToast({ type: "error", body: err instanceof Error ? err.message : "Invite failed" });
     }
@@ -86,6 +92,12 @@ export default function SettingsPage() {
               label="Display name"
               value={orgName}
               onChange={setOrgName}
+              isReadOnly={Boolean(me?.supports_invites)}
+              description={
+                me?.supports_invites
+                  ? "Managed by Visi Accounts."
+                  : undefined
+              }
             />
             <Selector
               label="Timezone"
@@ -111,18 +123,32 @@ export default function SettingsPage() {
           <form onSubmit={handleInvite}>
             <Stack gap={4}>
               <Stack gap={1}>
-                <Heading level={3}>Invite Teammate</Heading>
+                <Heading level={3}>Invite Organisation Member</Heading>
                 <Text type="supporting" color="secondary">
-                  Invitations, roles, and seats are managed through Visi Accounts.
+                  Choose an existing member from your Visi Accounts organisation. To add new people,{" "}
+                  <Link href="https://accounts.visioffice.app/admin/apps" target="_blank">
+                    manage members in Visi Accounts
+                  </Link>
+                  .
                 </Text>
               </Stack>
               <HStack gap={2} align="end">
-                <TextInput
-                  label="Email address"
-                  type="email"
-                  value={inviteEmail}
-                  onChange={setInviteEmail}
-                  placeholder="teammate@company.com"
+                <Selector
+                  label="Organisation member"
+                  value={selectedMemberSub}
+                  onChange={setSelectedMemberSub}
+                  isLoading={membersLoading}
+                  placeholder={
+                    invitableMembers.length > 0
+                      ? "Select a member…"
+                      : "No other members in this organisation"
+                  }
+                  isDisabled={invitableMembers.length === 0}
+                  options={invitableMembers.map((m) => ({
+                    value: m.sub,
+                    label: m.name || m.email,
+                    description: `${m.email} · ${m.role}`,
+                  }))}
                   width="100%"
                 />
                 <Button
@@ -130,6 +156,7 @@ export default function SettingsPage() {
                   variant="primary"
                   label="Send Invite"
                   icon={<UserPlus size={15} />}
+                  isDisabled={!selectedMemberSub}
                   isLoading={invite.isPending}
                 />
               </HStack>

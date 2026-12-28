@@ -209,6 +209,46 @@ func parseVisiOrganisations(body []byte) ([]Membership, error) {
 	return out, nil
 }
 
+// ListOrgMembers queries GET /api/apps/organisations/{org_id}/members using HTTP Basic.
+func (v *VisiDirectory) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error) {
+	endpoint := fmt.Sprintf("%s/api/apps/organisations/%s/members", v.baseURL, orgID.String())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth(v.clientID, v.clientSecret)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := v.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("query visi accounts organisation members: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("visi accounts members returned http %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var wrapped struct {
+		Members []Member `json:"members"`
+	}
+	if err := json.Unmarshal(body, &wrapped); err != nil {
+		var bare []Member
+		if err2 := json.Unmarshal(body, &bare); err2 != nil {
+			return nil, fmt.Errorf("parse visi accounts members: %w", err)
+		}
+		return bare, nil
+	}
+	if wrapped.Members == nil {
+		return []Member{}, nil
+	}
+	return wrapped.Members, nil
+}
+
 // InviteMember delegates team invitations to Accounts via POST /api/apps/organisation-invitations.
 func (v *VisiDirectory) InviteMember(ctx context.Context, req InviteRequest) error {
 	payload := map[string]any{
