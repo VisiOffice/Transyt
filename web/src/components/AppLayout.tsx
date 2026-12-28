@@ -258,6 +258,7 @@ export function AppLayout() {
       <AppShell sideNav={sideNav} contentPadding={0} variant="surface">
         <div className="main-shell">
           <header className="main-header">
+            <div className="main-header-inner">
             <HStack gap={3} align="center">
               <Button
                 variant="ghost"
@@ -310,6 +311,7 @@ export function AppLayout() {
                 />
               )}
             </HStack>
+            </div>
           </header>
 
           <div className="main-body">
