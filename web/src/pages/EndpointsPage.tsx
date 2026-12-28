@@ -4,6 +4,7 @@ import { Copy, Plus, Trash2, ExternalLink } from "lucide-react";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
+import { Card } from "@astryxdesign/core/Card";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Table } from "@astryxdesign/core/Table";
@@ -155,6 +156,7 @@ export default function EndpointsPage() {
         <Tab value="projects" label={`Projects (${projects?.length ?? 0})`} />
       </TabList>
 
+      <Card padding={4}>
       {tab === "endpoints" ? (
         <Stack gap={4}>
           <HStack gap={3} wrap="wrap">
@@ -373,6 +375,7 @@ export default function EndpointsPage() {
           }
         />
       )}
+      </Card>
 
       {/* Add Endpoint Dialog */}
       <Dialog isOpen={addEndpointOpen} onOpenChange={setAddEndpointOpen} width={520} purpose="form">

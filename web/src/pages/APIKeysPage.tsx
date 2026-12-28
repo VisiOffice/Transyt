@@ -3,6 +3,7 @@ import { Copy, Plus, Trash2 } from "lucide-react";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
+import { Card } from "@astryxdesign/core/Card";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -94,6 +95,7 @@ export default function APIKeysPage() {
         </Banner>
       )}
 
+      <Card padding={4}>
       {(keys?.length ?? 0) > 0 ? (
         <Table<APIKey>
           data={keys || []}
@@ -164,6 +166,7 @@ export default function APIKeysPage() {
           }
         />
       )}
+      </Card>
 
       <Dialog isOpen={modalOpen} onOpenChange={setModalOpen} width={440} purpose="form">
         <DialogHeader

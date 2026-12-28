@@ -4,6 +4,7 @@ import { ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
+import { Card } from "@astryxdesign/core/Card";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -126,67 +127,70 @@ export default function EventsPage() {
         </HStack>
       </HStack>
 
-      <HStack gap={3} wrap="wrap" align="end">
-        <Selector
-          label="Provider"
-          isLabelHidden
-          size="sm"
-          width={170}
-          value={provider}
-          onChange={(v) => updateParam("provider", v)}
-          options={[
-            { value: "", label: "All Providers" },
-            ...(filterOptions?.providers || []).map((p) => ({
-              value: p,
-              label: getProviderHint(p).label,
-            })),
-          ]}
-        />
-        <Selector
-          label="Delivery Status"
-          isLabelHidden
-          size="sm"
-          width={160}
-          value={deliveryStatus}
-          onChange={(v) => updateParam("delivery_status", v)}
-          options={[
-            { value: "", label: "All Statuses" },
-            { value: "delivered", label: "Delivered" },
-            { value: "pending", label: "Pending" },
-            { value: "failed", label: "Failed" },
-            { value: "skipped", label: "Skipped" },
-          ]}
-        />
-        <Selector
-          label="Account"
-          isLabelHidden
-          size="sm"
-          width={180}
-          value={accountSlug}
-          onChange={(v) => updateParam("account_slug", v)}
-          options={[
-            { value: "", label: "All Accounts" },
-            ...(filterOptions?.account_slugs || []).map((a) => ({
-              value: a.slug,
-              label: a.slug,
-            })),
-          ]}
-        />
-        <TextInput
-          label="Event type"
-          isLabelHidden
-          size="sm"
-          width={220}
-          placeholder="Filter event type…"
-          value={eventType}
-          onChange={(v) => updateParam("event_type", v)}
-          hasClear
-        />
-        {(provider || deliveryStatus || accountSlug || eventType) && (
-          <Button variant="ghost" size="sm" label="Clear" onClick={resetFilters} />
-        )}
-      </HStack>
+      <Card padding={4}>
+        <HStack gap={3} wrap="wrap" align="end">
+          <Selector
+            label="Provider"
+            isLabelHidden
+            size="sm"
+            width={170}
+            value={provider}
+            onChange={(v) => updateParam("provider", v)}
+            options={[
+              { value: "", label: "All Providers" },
+              ...(filterOptions?.providers || []).map((p) => ({
+                value: p,
+                label: getProviderHint(p).label,
+              })),
+            ]}
+          />
+          <Selector
+            label="Delivery Status"
+            isLabelHidden
+            size="sm"
+            width={160}
+            value={deliveryStatus}
+            onChange={(v) => updateParam("delivery_status", v)}
+            options={[
+              { value: "", label: "All Statuses" },
+              { value: "delivered", label: "Delivered" },
+              { value: "pending", label: "Pending" },
+              { value: "failed", label: "Failed" },
+              { value: "skipped", label: "Skipped" },
+            ]}
+          />
+          <Selector
+            label="Account"
+            isLabelHidden
+            size="sm"
+            width={180}
+            value={accountSlug}
+            onChange={(v) => updateParam("account_slug", v)}
+            options={[
+              { value: "", label: "All Accounts" },
+              ...(filterOptions?.account_slugs || []).map((a) => ({
+                value: a.slug,
+                label: a.slug,
+              })),
+            ]}
+          />
+          <TextInput
+            label="Event type"
+            isLabelHidden
+            size="sm"
+            width={220}
+            placeholder="Filter event type…"
+            value={eventType}
+            onChange={(v) => updateParam("event_type", v)}
+            hasClear
+          />
+          {(provider || deliveryStatus || accountSlug || eventType) && (
+            <Button variant="ghost" size="sm" label="Clear" onClick={resetFilters} />
+          )}
+        </HStack>
+      </Card>
 
+      <Card padding={4}>
       {isLoading ? (
         <Stack align="center" justify="center" height={240}>
           <Spinner />
@@ -299,6 +303,7 @@ export default function EventsPage() {
           description="Incoming webhooks will appear here automatically."
         />
       )}
+      </Card>
 
       {/* Quick Slide-Over Inspector Drawer */}
       <Drawer

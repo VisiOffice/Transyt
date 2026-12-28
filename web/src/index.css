@@ -2,11 +2,25 @@
 @import "@astryxdesign/core/astryx.css";
 @import "@astryxdesign/theme-neutral/theme.css";
 
+/* Distinct surface elevation layers so cards, sidebar, and inputs stand out
+   clearly against the page canvas in both dark and light mode. */
+:root,
+[data-astryx-theme],
+[data-astryx-theme="neutral"] {
+  --color-background-body: light-dark(#f4f4f5, #09090b);
+  --color-background-card: light-dark(#ffffff, #141417);
+  --color-background-surface: light-dark(#fafafa, #111113);
+  --color-background-popover: light-dark(#ffffff, #18181c);
+  --color-background-muted: light-dark(#ececef, #1d1d22);
+  --color-border: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.09));
+}
+
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
+  background-color: var(--color-background-body);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -36,6 +50,9 @@ body,
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  min-width: 0;
+  width: 100%;
+  background-color: var(--color-background-body);
 }
 
 .main-header {
@@ -45,25 +62,28 @@ body,
   gap: 12px;
   height: 52px;
   padding: 0 24px;
-  border-bottom: 1px solid var(--ax-color-border-subtle, rgba(128, 128, 128, 0.18));
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-background-body);
   flex-shrink: 0;
 }
 
 .main-header-divider {
   width: 1px;
   height: 16px;
-  background: var(--ax-color-border-subtle, rgba(128, 128, 128, 0.28));
+  background: var(--color-border);
 }
 
 .main-body {
   flex: 1;
-  padding: 24px 32px 40px;
+  min-width: 0;
+  padding: 24px 28px 40px;
 }
 
 .page-container {
-  max-width: 1240px;
+  max-width: 1200px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
 }
 
 .sidebar-user-trigger {
@@ -82,7 +102,7 @@ body,
 }
 
 .sidebar-user-trigger:hover {
-  background: var(--ax-color-bg-hover, rgba(128, 128, 128, 0.14));
+  background: var(--color-background-muted);
 }
 
 .sidebar-user-meta {
@@ -106,7 +126,7 @@ body,
 
 .kv-key {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: var(--ax-color-text-secondary, #52525b);
+  color: var(--color-text-secondary, #8e8e93);
   word-break: break-all;
 }
 

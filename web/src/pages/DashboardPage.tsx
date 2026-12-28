@@ -109,81 +109,86 @@ export default function DashboardPage() {
         </Card>
       </Grid>
 
-      <Stack gap={3}>
-        <HStack justify="between" align="center">
-          <Heading level={3}>Recent Events</Heading>
-          <Button
-            variant="ghost"
-            size="sm"
-            label="View all events"
-            endContent={<ArrowRight size={14} />}
-            onClick={() => navigate("/events")}
-          />
-        </HStack>
+      <Card padding={5}>
+        <Stack gap={4}>
+          <HStack justify="between" align="center">
+            <Stack gap={0.5}>
+              <Heading level={3}>Recent Events</Heading>
+              <Text type="supporting" color="secondary">Latest webhooks received across your endpoints</Text>
+            </Stack>
+            <Button
+              variant="ghost"
+              size="sm"
+              label="View all events"
+              endContent={<ArrowRight size={14} />}
+              onClick={() => navigate("/events")}
+            />
+          </HStack>
 
-        {recentEvents.length > 0 ? (
-          <Table<WebhookEvent>
-            data={recentEvents}
-            idKey="id"
-            hasHover
-            density="compact"
-            columns={[
-              {
-                key: "status",
-                header: "Status",
-                renderCell: (ev) => (
-                  <HStack gap={2} align="center">
-                    <StatusDot variant={statusDotVariant(ev.delivery_status)} label={ev.delivery_status} />
-                    <Text type="supporting">{ev.delivery_status}</Text>
-                  </HStack>
-                ),
-              },
-              {
-                key: "provider",
-                header: "Endpoint",
-                renderCell: (ev) => (
-                  <Text>
-                    {getProviderHint(ev.provider).label} / <span className="mono">{ev.account_slug}</span>
-                  </Text>
-                ),
-              },
-              {
-                key: "event_type",
-                header: "Event Type",
-                renderCell: (ev) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    label={ev.event_type}
-                    onClick={() => navigate(`/events/${ev.id}`)}
-                  />
-                ),
-              },
-              {
-                key: "received_at",
-                header: "Received",
-                renderCell: (ev) => (
-                  <Text type="supporting" color="secondary">
-                    {formatTimestamp(ev.received_at, tz)}
-                  </Text>
-                ),
-              },
-            ]}
-          />
-        ) : (
-          <EmptyState
-            title="No webhook events yet"
-            description="Point a provider at one of your Transyt ingest URLs to start capturing events."
-            actions={
-              <Button
-                variant="primary"
-                label="Configure an endpoint"
-                onClick={() => navigate("/endpoints")}
-              />
-            }
-          />
-        )}
-      </Stack>
+          {recentEvents.length > 0 ? (
+            <Table<WebhookEvent>
+              data={recentEvents}
+              idKey="id"
+              hasHover
+              density="compact"
+              columns={[
+                {
+                  key: "status",
+                  header: "Status",
+                  renderCell: (ev) => (
+                    <HStack gap={2} align="center">
+                      <StatusDot variant={statusDotVariant(ev.delivery_status)} label={ev.delivery_status} />
+                      <Text type="supporting">{ev.delivery_status}</Text>
+                    </HStack>
+                  ),
+                },
+                {
+                  key: "provider",
+                  header: "Endpoint",
+                  renderCell: (ev) => (
+                    <Text>
+                      {getProviderHint(ev.provider).label} / <span className="mono">{ev.account_slug}</span>
+                    </Text>
+                  ),
+                },
+                {
+                  key: "event_type",
+                  header: "Event Type",
+                  renderCell: (ev) => (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      label={ev.event_type}
+                      onClick={() => navigate(`/events/${ev.id}`)}
+                    />
+                  ),
+                },
+                {
+                  key: "received_at",
+                  header: "Received",
+                  renderCell: (ev) => (
+                    <Text type="supporting" color="secondary">
+                      {formatTimestamp(ev.received_at, tz)}
+                    </Text>
+                  ),
+                },
+              ]}
+            />
+          ) : (
+            <EmptyState
+              title="No webhook events yet"
+              description="Point a provider at one of your Transyt ingest URLs to start capturing events."
+              actions={
+                <Button
+                  variant="primary"
+                  label="Configure an endpoint"
+                  onClick={() => navigate("/endpoints")}
+                />
+              }
+            />
+          )}
+        </Stack>
+      </Card>
 
       {(accounts?.length ?? 0) > 0 && (
         <Stack gap={3}>

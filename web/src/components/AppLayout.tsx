@@ -255,7 +255,7 @@ export function AppLayout() {
 
   return (
     <>
-      <AppShell sideNav={sideNav} contentPadding={0} variant="wash">
+      <AppShell sideNav={sideNav} contentPadding={0} variant="surface">
         <div className="main-shell">
           <header className="main-header">
             <HStack gap={3} align="center">
