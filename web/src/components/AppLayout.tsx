@@ -3,9 +3,13 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
   Bell,
+  Check,
+  ChevronsUpDown,
+  FolderKanban,
   Key,
   LayoutDashboard,
   LogOut,
+  PanelLeft,
   Settings,
   UserPlus,
   Webhook,
@@ -17,18 +21,23 @@ import {
   SideNavItem,
   SideNavSection,
 } from "@astryxdesign/core/SideNav";
-import { TopNav } from "@astryxdesign/core/TopNav";
+import { Breadcrumbs, BreadcrumbItem } from "@astryxdesign/core/Breadcrumbs";
+import { Avatar } from "@astryxdesign/core/Avatar";
+import {
+  DropdownMenu,
+  DropdownMenuDivider,
+  DropdownMenuItem,
+} from "@astryxdesign/core/DropdownMenu";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Selector } from "@astryxdesign/core/Selector";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
-import { useInviteMember, useMe, useSwitchOrg } from "../api/hooks";
+import { useInviteMember, useMe, useProjects, useSwitchOrg } from "../api/hooks";
 import { setStoredAdminToken } from "../api/client";
 
-const NAV_ITEMS = [
+const PLATFORM_NAV = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
   { path: "/events", label: "Events", icon: Activity },
   { path: "/endpoints", label: "Endpoints", icon: Webhook },
@@ -37,14 +46,29 @@ const NAV_ITEMS = [
   { path: "/settings", label: "Settings", icon: Settings },
 ];
 
+function getBreadcrumbLabel(pathname: string): { section: string; detail?: string } {
+  if (pathname === "/") return { section: "Dashboard" };
+  if (pathname.startsWith("/events/")) return { section: "Events", detail: "Event Inspector" };
+  if (pathname.startsWith("/events")) return { section: "Events" };
+  if (pathname.startsWith("/endpoints/")) return { section: "Endpoints", detail: "Endpoint Details" };
+  if (pathname.startsWith("/endpoints")) return { section: "Endpoints" };
+  if (pathname.startsWith("/projects/")) return { section: "Projects", detail: "Project Settings" };
+  if (pathname.startsWith("/alerts")) return { section: "Alerts" };
+  if (pathname.startsWith("/api-keys")) return { section: "API Keys" };
+  if (pathname.startsWith("/settings")) return { section: "Settings" };
+  return { section: "Dashboard" };
+}
+
 export function AppLayout() {
   const { data: me } = useMe();
+  const { data: projects } = useProjects();
   const switchOrg = useSwitchOrg();
   const inviteMember = useInviteMember();
   const showToast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
 
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
 
@@ -78,42 +102,115 @@ export function AppLayout() {
     }
   };
 
-  const orgOptions = (me?.organizations || []).map((o) => ({
-    value: o.id,
-    label: o.name || o.slug || o.id.slice(0, 8),
-  }));
+  const orgs = me?.organizations || [];
+  const activeOrgId = me?.organization?.id;
+  const activeOrgName = me?.organization?.name || "Transyt";
+  const canSwitchOrg = orgs.length > 1 && me?.auth_method === "session";
+
+  const orgMenu = canSwitchOrg ? (
+    <>
+      {orgs.map((org) => (
+        <DropdownMenuItem
+          key={org.id}
+          label={org.name || org.slug || org.id.slice(0, 8)}
+          description={org.role}
+          icon={org.id === activeOrgId ? <Check size={14} /> : undefined}
+          onClick={() => {
+            if (org.id !== activeOrgId) {
+              switchOrg.mutate(org.id);
+            }
+          }}
+        />
+      ))}
+    </>
+  ) : undefined;
+
+  const userDisplayName = me?.name || me?.email?.split("@")[0] || "Account";
+  const userEmail = me?.email || me?.role || "";
 
   const sideNav = (
     <SideNav
+      collapsible={{
+        isCollapsed,
+        onCollapsedChange: setIsCollapsed,
+        hasButton: false,
+      }}
       header={
         <SideNavHeading
-          heading="Transyt"
-          subheading={me?.organization?.name || "Webhook Gateway"}
+          icon={
+            <span className="brand-mark" aria-hidden="true">
+              <Webhook size={16} />
+            </span>
+          }
+          heading={activeOrgName}
+          subheading="Transyt"
           headingHref="/"
-          onClick={undefined}
+          menu={orgMenu}
         />
       }
       footer={
-        <Stack gap={2} padding={2}>
-          {me?.email && (
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {me.email}
-            </Text>
+        <DropdownMenu
+          placement="above"
+          alignment="start"
+          menuWidth={220}
+          hasChevron={false}
+          renderTrigger={(triggerProps) => (
+            <button
+              type="button"
+              ref={triggerProps.ref as React.Ref<HTMLButtonElement>}
+              onClick={triggerProps.onClick}
+              onKeyDown={triggerProps.onKeyDown}
+              aria-expanded={triggerProps["aria-expanded"]}
+              aria-haspopup={triggerProps["aria-haspopup"]}
+              className="sidebar-user-trigger"
+              title={userEmail || userDisplayName}
+            >
+              <Avatar name={userDisplayName} size={32} shape="rounded" tooltip={false} />
+              {!isCollapsed && (
+                <>
+                  <span className="sidebar-user-meta">
+                    <Text size="sm" weight="semibold" maxLines={1}>
+                      {userDisplayName}
+                    </Text>
+                    {userEmail && (
+                      <Text type="supporting" color="secondary" maxLines={1}>
+                        {userEmail}
+                      </Text>
+                    )}
+                  </span>
+                  <ChevronsUpDown size={14} style={{ opacity: 0.6, flexShrink: 0 }} />
+                </>
+              )}
+            </button>
           )}
-          {me?.signin_mode !== "none" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              label="Sign out"
-              icon={<LogOut size={15} />}
-              onClick={handleSignOut}
+        >
+          {me?.supports_invites && (
+            <DropdownMenuItem
+              label="Invite teammate"
+              icon={<UserPlus size={14} />}
+              onClick={() => setInviteOpen(true)}
             />
           )}
-        </Stack>
+          <DropdownMenuItem
+            label="Settings"
+            icon={<Settings size={14} />}
+            onClick={() => navigate("/settings")}
+          />
+          {me?.signin_mode !== "none" && (
+            <>
+              <DropdownMenuDivider />
+              <DropdownMenuItem
+                label="Sign out"
+                icon={<LogOut size={14} />}
+                onClick={handleSignOut}
+              />
+            </>
+          )}
+        </DropdownMenu>
       }
     >
-      <SideNavSection title="Workspace" isHeaderHidden>
-        {NAV_ITEMS.map((item) => {
+      <SideNavSection title="Platform">
+        {PLATFORM_NAV.map((item) => {
           const Icon = item.icon;
           return (
             <SideNavItem
@@ -130,47 +227,96 @@ export function AppLayout() {
           );
         })}
       </SideNavSection>
+
+      {(projects?.length ?? 0) > 0 && (
+        <SideNavSection title="Projects">
+          {(projects || []).slice(0, 8).map((proj) => {
+            const projPath = `/projects/${proj.id}`;
+            return (
+              <SideNavItem
+                key={proj.id}
+                label={proj.name}
+                icon={<FolderKanban size={15} />}
+                isSelected={location.pathname === projPath}
+                href={projPath}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(projPath);
+                }}
+              />
+            );
+          })}
+        </SideNavSection>
+      )}
     </SideNav>
   );
 
-  const topNav = (
-    <TopNav
-      endContent={
-        <HStack gap={2} align="center">
-          {orgOptions.length > 1 && me?.auth_method === "session" && (
-            <Selector
-              label="Organisation"
-              isLabelHidden
-              size="sm"
-              width={200}
-              options={orgOptions}
-              value={me.organization.id}
-              onChange={(orgId) => {
-                if (orgId && orgId !== me.organization.id) {
-                  switchOrg.mutate(orgId);
-                }
-              }}
-            />
-          )}
-          {me?.supports_invites && (
-            <Button
-              variant="secondary"
-              size="sm"
-              label="Invite"
-              icon={<UserPlus size={15} />}
-              onClick={() => setInviteOpen(true)}
-            />
-          )}
-        </HStack>
-      }
-    />
-  );
+  const crumb = getBreadcrumbLabel(location.pathname);
 
   return (
     <>
-      <AppShell sideNav={sideNav} topNav={topNav} contentPadding={6} variant="surface">
-        <div className="page-container">
-          <Outlet />
+      <AppShell sideNav={sideNav} contentPadding={0} variant="wash">
+        <div className="main-shell">
+          <header className="main-header">
+            <HStack gap={3} align="center">
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                icon={<PanelLeft size={16} />}
+                onClick={() => setIsCollapsed((c) => !c)}
+              />
+              <span className="main-header-divider" aria-hidden="true" />
+              <Breadcrumbs>
+                <BreadcrumbItem
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate("/");
+                  }}
+                >
+                  Transyt
+                </BreadcrumbItem>
+                <BreadcrumbItem
+                  isCurrent={!crumb.detail}
+                  onClick={
+                    crumb.detail
+                      ? (e) => {
+                          e.preventDefault();
+                          navigate(
+                            crumb.section === "Events" ? "/events" : "/endpoints"
+                          );
+                        }
+                      : undefined
+                  }
+                >
+                  {crumb.section}
+                </BreadcrumbItem>
+                {crumb.detail && (
+                  <BreadcrumbItem isCurrent>{crumb.detail}</BreadcrumbItem>
+                )}
+              </Breadcrumbs>
+            </HStack>
+
+            <HStack gap={2} align="center">
+              {me?.supports_invites && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Invite"
+                  icon={<UserPlus size={14} />}
+                  onClick={() => setInviteOpen(true)}
+                />
+              )}
+            </HStack>
+          </header>
+
+          <div className="main-body">
+            <div className="page-container">
+              <Outlet />
+            </div>
+          </div>
         </div>
       </AppShell>
 
