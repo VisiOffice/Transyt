@@ -208,7 +208,7 @@ func runServer() error {
 		ingestSvc := ingest.NewService(pool, box, registry, notifier)
 		ingestSrv := &http.Server{
 			Addr:              cfg.IngestAddr,
-			Handler:           api.NewIngestServer(pool, ingestSvc, cfg.MaxWebhookBodyBytes).Handler(),
+			Handler:           api.NewIngestServer(pool, ingestSvc, cfg.MaxWebhookBodyBytes, cfg.LegacyAdminToken).Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 		startHTTPServer(ctx, &wg, errCh, "ingest", ingestSrv)

@@ -74,6 +74,9 @@ type Config struct {
 
 	// Optional config-driven HMAC-SHA256 providers: CUSTOM_HMAC_PROVIDERS=name:X-Custom-Signature
 	CustomHMACProviders []CustomHMACProviderConfig
+
+	// Optional legacy consumer callback token (enables /admin/events/{id}[/ack|/fail] on ingest when set)
+	LegacyAdminToken string
 }
 
 // Load reads configuration from environment variables with safe defaults.
@@ -137,6 +140,7 @@ func Load() (*Config, error) {
 		SMTPFrom:     getEnv("SMTP_FROM", "notifications@transyt.com"),
 
 		CustomHMACProviders: parseCustomHMACProviders(os.Getenv("CUSTOM_HMAC_PROVIDERS")),
+		LegacyAdminToken:    strings.TrimSpace(os.Getenv("LEGACY_ADMIN_TOKEN")),
 	}
 
 	if cfg.VisiAccountsClientID == "" {

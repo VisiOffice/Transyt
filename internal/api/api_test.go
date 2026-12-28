@@ -53,3 +53,33 @@ func TestIPRateLimiter(t *testing.T) {
 		t.Fatal("other IP should be allowed")
 	}
 }
+
+func TestIngestLegacyAdminEndpointsAuthAndDisabled(t *testing.T) {
+	// Disabled when LEGACY_ADMIN_TOKEN is empty -> returns 404 (not 405).
+	disabled := NewIngestServer(nil, nil, 0, "").Handler()
+	req404 := httptest.NewRequest(http.MethodPost, "/admin/events/00000000-0000-0000-0000-000000000001/ack", nil)
+	rec404 := httptest.NewRecorder()
+	disabled.ServeHTTP(rec404, req404)
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when legacy admin disabled, got %d", rec404.Code)
+	}
+
+	// Enabled -> rejects missing/wrong token with 401.
+	enabled := NewIngestServer(nil, nil, 0, "secret-token").Handler()
+	req401 := httptest.NewRequest(http.MethodPost, "/admin/events/00000000-0000-0000-0000-000000000001/ack", nil)
+	req401.Header.Set("X-Admin-Token", "wrong")
+	rec401 := httptest.NewRecorder()
+	enabled.ServeHTTP(rec401, req401)
+	if rec401.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 with bad token, got %d", rec401.Code)
+	}
+
+	// Valid token + invalid UUID -> returns 404 before touching DB.
+	reqBadID := httptest.NewRequest(http.MethodPost, "/admin/events/not-a-uuid/ack", nil)
+	reqBadID.Header.Set("X-Admin-Token", "secret-token")
+	recBadID := httptest.NewRecorder()
+	enabled.ServeHTTP(recBadID, reqBadID)
+	if recBadID.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 with invalid UUID and valid token, got %d", recBadID.Code)
+	}
+}
