@@ -76,13 +76,12 @@ body,
 .main-body {
   flex: 1;
   min-width: 0;
-  padding: 24px 28px 40px;
+  padding: 24px 24px 40px;
 }
 
 .page-container {
-  max-width: 1200px;
-  margin: 0 auto;
   width: 100%;
+  max-width: 1440px;
   min-width: 0;
 }
 
