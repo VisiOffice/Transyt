@@ -78,6 +78,8 @@ func runMigrateLegacyCmd(args []string) error {
 	fs.StringVar(&opts.EncryptionKey, "encryption-key", os.Getenv("ENCRYPTION_KEY"), "Target AES-256-GCM encryption key")
 	fs.StringVar(&opts.LegacyFernetKey, "legacy-fernet-key", os.Getenv("LEGACY_FERNET_KEY"), "Optional legacy Python Fernet key")
 	fs.BoolVar(&opts.IncludeEvents, "include-events", false, "Also copy historical integration_events from gateway DB")
+	fs.IntVar(&opts.EventsDays, "events-days", 0, "Only copy events from the last N days (0 = all when --include-events is set)")
+	fs.BoolVar(&opts.SkipPendingRedelivery, "skip-pending-redelivery", true, "Mark historical pending events as failed so importing never triggers duplicate deliveries")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -120,6 +122,10 @@ func runServer() error {
 	idpHTTP := &http.Client{Timeout: 10 * time.Second}
 
 	registry := provider.NewRegistry(safeHTTP)
+	for _, cp := range cfg.CustomHMACProviders {
+		registry.Register(provider.NewCustomHMACProvider(cp.Name, cp.Header))
+		slog.Info("registered custom hmac provider", "provider", cp.Name, "header", cp.Header)
+	}
 	mailer := &delivery.SMTPMailer{
 		Host:     cfg.SMTPHost,
 		Port:     cfg.SMTPPort,

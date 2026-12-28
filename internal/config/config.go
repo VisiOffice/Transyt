@@ -10,6 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// CustomHMACProviderConfig registers a config-driven timestamped HMAC-SHA256 provider.
+type CustomHMACProviderConfig struct {
+	Name   string
+	Header string
+}
+
 // Config holds all runtime configuration for Transyt.
 type Config struct {
 	DatabaseURL string
@@ -65,6 +71,9 @@ type Config struct {
 	SMTPUsername string
 	SMTPPassword string
 	SMTPFrom     string
+
+	// Optional config-driven HMAC-SHA256 providers: CUSTOM_HMAC_PROVIDERS=name:X-Custom-Signature
+	CustomHMACProviders []CustomHMACProviderConfig
 }
 
 // Load reads configuration from environment variables with safe defaults.
@@ -126,6 +135,8 @@ func Load() (*Config, error) {
 		SMTPUsername: os.Getenv("SMTP_USERNAME"),
 		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom:     getEnv("SMTP_FROM", "notifications@transyt.com"),
+
+		CustomHMACProviders: parseCustomHMACProviders(os.Getenv("CUSTOM_HMAC_PROVIDERS")),
 	}
 
 	if cfg.VisiAccountsClientID == "" {
@@ -214,4 +225,28 @@ func getEnvBool(key string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+func parseCustomHMACProviders(raw string) []CustomHMACProviderConfig {
+	var out []CustomHMACProviderConfig
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, header, ok := strings.Cut(entry, ":")
+		if !ok {
+			continue
+		}
+		name = strings.ToLower(strings.TrimSpace(name))
+		header = strings.TrimSpace(header)
+		if name == "" || header == "" {
+			continue
+		}
+		out = append(out, CustomHMACProviderConfig{
+			Name:   name,
+			Header: header,
+		})
+	}
+	return out
 }
