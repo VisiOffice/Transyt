@@ -226,6 +226,9 @@ func (o *OIDCSignIn) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Always refresh organisations on sign-in (important before membership webhooks are wired up).
+	o.dir.InvalidateSub(sub)
+
 	// Resolve user's organisations from OrganisationDirectory (not from JWT claims).
 	orgs, err := o.dir.ListUserOrgs(r.Context(), sub)
 	if err != nil {
