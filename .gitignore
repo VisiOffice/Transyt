@@ -1,0 +1,22 @@
+# Binaries
+/bin/
+/transyt
+*.exe
+*.test
+*.out
+
+# Frontend build artifacts
+/web/node_modules/
+/web/dist/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

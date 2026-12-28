@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-transyt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-transyt_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-transyt}
+    volumes:
+      - transyt_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-transyt} -d ${POSTGRES_DB:-transyt}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  transyt:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-transyt}:${POSTGRES_PASSWORD:-transyt_dev_password}@postgres:5432/${POSTGRES_DB:-transyt}?sslmode=disable}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required (generate with openssl rand -base64 32)}
+      ROLE: ${ROLE:-all}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      APP_ADDR: :8080
+      INGEST_ADDR: :8081
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
+      INGEST_PUBLIC_URL: ${INGEST_PUBLIC_URL:-http://localhost:8081}
+      STATIC_UI_DIR: /app/web
+      SIGNIN_MODE: ${SIGNIN_MODE:-token}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URL: ${OIDC_REDIRECT_URL:-}
+      OIDC_SIGNOUT_URL: ${OIDC_SIGNOUT_URL:-}
+      OIDC_REQUIRED_APP_CLAIM: ${OIDC_REQUIRED_APP_CLAIM:-}
+      OIDC_REQUIRED_APP: ${OIDC_REQUIRED_APP:-}
+      OIDC_APPS_ADMIN_URL: ${OIDC_APPS_ADMIN_URL:-}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-transyt_session}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      ORG_DIRECTORY_MODE: ${ORG_DIRECTORY_MODE:-default}
+      DEFAULT_ORG_ID: ${DEFAULT_ORG_ID:-00000000-0000-0000-0000-000000000001}
+      DEFAULT_ORG_NAME: ${DEFAULT_ORG_NAME:-Default Organisation}
+      VISI_ACCOUNTS_BASE_URL: ${VISI_ACCOUNTS_BASE_URL:-}
+      VISI_ACCOUNTS_CLIENT_ID: ${VISI_ACCOUNTS_CLIENT_ID:-}
+      VISI_ACCOUNTS_CLIENT_SECRET: ${VISI_ACCOUNTS_CLIENT_SECRET:-}
+      TRANSYT_MEMBERSHIP_WEBHOOK_SECRET: ${TRANSYT_MEMBERSHIP_WEBHOOK_SECRET:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-16}
+      ALLOW_PRIVATE_DELIVERY_URLS: ${ALLOW_PRIVATE_DELIVERY_URLS:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-notifications@transyt.com}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+      - "${INGEST_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/up >/dev/null && wget -qO- http://127.0.0.1:8081/up >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  transyt_pgdata:
