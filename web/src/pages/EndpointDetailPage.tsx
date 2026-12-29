@@ -43,7 +43,7 @@ import {
   useUpdateDestination,
   useUpdateProviderAccount,
 } from "../api/hooks";
-import type { AlertMode, Destination, DestinationType, TestDeliveryResult, WebhookEvent } from "../api/types";
+import type { AlertMode, Destination, DestinationType, SigningScheme, TestDeliveryResult, WebhookEvent } from "../api/types";
 import { formatTimestamp, getProviderHint, statusDotVariant } from "../lib/format";
 
 export default function EndpointDetailPage() {
@@ -88,6 +88,8 @@ export default function EndpointDetailPage() {
   const [destAlertMode, setDestAlertMode] = useState<AlertMode>("immediate");
   const [destFailThreshold, setDestFailThreshold] = useState("1");
   const [destTimeMinutes, setDestTimeMinutes] = useState("");
+  const [destTemplate, setDestTemplate] = useState("");
+  const [destSigningScheme, setDestSigningScheme] = useState<SigningScheme>("transyt");
 
   useEffect(() => {
     if (account) {
@@ -126,6 +128,8 @@ export default function EndpointDetailPage() {
     setDestAlertMode("immediate");
     setDestFailThreshold("1");
     setDestTimeMinutes("");
+    setDestTemplate("");
+    setDestSigningScheme("transyt");
     setDestModalOpen(true);
   };
 
@@ -145,6 +149,8 @@ export default function EndpointDetailPage() {
     setDestAlertMode(d.alert_mode || "immediate");
     setDestFailThreshold(String(d.failure_threshold || 1));
     setDestTimeMinutes(d.time_threshold_minutes ? String(d.time_threshold_minutes) : "");
+    setDestTemplate(d.payload_template || "");
+    setDestSigningScheme(d.signing_scheme || "transyt");
     setDestModalOpen(true);
   };
 
@@ -172,6 +178,8 @@ export default function EndpointDetailPage() {
       alert_mode: destAlertMode,
       failure_threshold: Math.max(1, parseInt(destFailThreshold, 10) || 1),
       time_threshold_minutes: destTimeMinutes.trim() ? parseInt(destTimeMinutes, 10) : null,
+      payload_template: destTemplate,
+      signing_scheme: destSigningScheme,
     };
 
     try {
@@ -632,10 +640,10 @@ export default function EndpointDetailPage() {
       )}
 
       {/* Add / Edit Destination Dialog */}
-      <Dialog isOpen={destModalOpen} onOpenChange={setDestModalOpen} width={520} purpose="form">
+      <Dialog isOpen={destModalOpen} onOpenChange={setDestModalOpen} width={580} purpose="form">
         <DialogHeader
           title={editingDest ? "Edit destination" : "Add destination"}
-          subtitle="Route events using safe expr-lang conditions."
+          subtitle="Route events with expr-lang conditions, independent retries, and optional payload templates."
           onOpenChange={setDestModalOpen}
         />
         <form onSubmit={handleSaveDestination}>
@@ -647,6 +655,7 @@ export default function EndpointDetailPage() {
                 onChange={(v) => setDestType(v as DestinationType)}
                 options={[
                   { value: "webhook", label: "Webhook (HTTP POST)" },
+                  { value: "awen", label: "Awen (Channel / Agent Webhook)" },
                   { value: "slack", label: "Slack Webhook" },
                   { value: "discord", label: "Discord Webhook" },
                   { value: "email", label: "Email (SMTP)" },
@@ -657,7 +666,7 @@ export default function EndpointDetailPage() {
               label="Name"
               value={destName}
               onChange={setDestName}
-              placeholder="e.g. Ops Slack Alerts"
+              placeholder="e.g. Awen #ops or Billing Webhook"
               isRequired
             />
             <TextInput
@@ -677,6 +686,17 @@ export default function EndpointDetailPage() {
               }
               isRequired
             />
+            {(destType === "webhook" || destType === "awen") && (
+              <Selector
+                label="Signing header format"
+                value={destSigningScheme}
+                onChange={(v) => setDestSigningScheme(v as SigningScheme)}
+                options={[
+                  { value: "transyt", label: "Transyt (X-Transyt-Signature)" },
+                  { value: "standard_webhooks", label: "Standard Webhooks (webhook-signature)" },
+                ]}
+              />
+            )}
             <TextArea
               label="Condition expression"
               value={destCondition}
@@ -684,6 +704,15 @@ export default function EndpointDetailPage() {
               placeholder='event_type == "charge.failed" || delivery_failed'
               description='Variables: event_type, provider, account_slug, delivery_failed, payload["field"]'
               rows={2}
+              isOptional
+            />
+            <TextArea
+              label="Payload template"
+              value={destTemplate}
+              onChange={setDestTemplate}
+              placeholder='[{{ provider }}] {{ event_type }} — {{ default(get(payload, "data.object.id"), external_id) }} ({{ event_url }})'
+              description="Optional {{ expr }} template (text or JSON). Helpers: get(payload, 'a.b'), default(v, fallback), json(v), truncate(s, n)."
+              rows={3}
               isOptional
             />
             <HStack gap={3}>

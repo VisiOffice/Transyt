@@ -95,6 +95,16 @@ const PROVIDER_HINTS: Record<string, ProviderHint> = {
     note: "Verification challenges are echoed automatically on registration.",
   },
   linear: { label: "Linear", authMode: "hmac" },
+  github: {
+    label: "GitHub",
+    authMode: "hmac",
+    note: "Set Content type to application/json and copy the Webhook secret. Verified via X-Hub-Signature-256.",
+  },
+  rustrak: {
+    label: "Rustrak",
+    authMode: "hmac",
+    note: "Sentry-compatible error alerts. Supports Sentry-Hook-Signature, X-Rustrak-Signature, or X-Webhook-Secret / Bearer token.",
+  },
   authorize_net: { label: "Authorize.net", authMode: "hmac" },
   teller: { label: "Teller", authMode: "hmac" },
   jobber: {

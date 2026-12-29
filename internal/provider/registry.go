@@ -29,6 +29,8 @@ func NewRegistry(httpClient *http.Client) *Registry {
 		&ResendProvider{},
 		&RampProvider{},
 		&LinearProvider{},
+		&GitHubProvider{},
+		&RustrakProvider{},
 		&AuthorizeNetProvider{},
 		&TellerProvider{},
 		&JobberProvider{},

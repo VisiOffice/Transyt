@@ -28,10 +28,11 @@ import (
 func TestRegistryContainsAllPublicProviders(t *testing.T) {
 	reg := NewRegistry(http.DefaultClient)
 	want := []string{
-		"authorize_net", "beds24", "crisp", "generic", "jobber",
-		"linear", "lob", "mailgun", "mercury", "ramp",
-		"rentvine", "resend", "ses", "signalwire", "sns",
-		"stripe", "teller", "visibooks", "visisign", "whatconverts",
+		"authorize_net", "beds24", "crisp", "generic", "github",
+		"jobber", "linear", "lob", "mailgun", "mercury",
+		"ramp", "rentvine", "resend", "rustrak", "ses",
+		"signalwire", "sns", "stripe", "teller", "visibooks",
+		"visisign", "whatconverts",
 	}
 	got := reg.Names()
 	if len(got) != len(want) {

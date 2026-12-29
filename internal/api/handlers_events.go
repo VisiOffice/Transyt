@@ -295,6 +295,56 @@ func (s *Server) handleGetEvent(w http.ResponseWriter, r *http.Request) {
 		displayType = evTypeRaw
 	}
 
+	destDeliveries := make([]map[string]any, 0)
+	if dRows, derr := s.pool.Query(r.Context(), `
+		SELECT ed.id, ed.destination_id, d.name, d.destination_type,
+		       ed.status, ed.attempts, ed.last_error, ed.response_code, ed.response_body,
+		       ed.history, ed.next_attempt_at, ed.delivered_at, ed.created_at
+		FROM event_deliveries ed
+		JOIN destinations d ON d.id = ed.destination_id
+		WHERE ed.event_id = $1 AND ed.org_id = $2
+		ORDER BY ed.created_at ASC
+	`, id, p.OrgID); derr == nil {
+		for dRows.Next() {
+			var (
+				did, destID                                       uuid.UUID
+				destName, destType, dStatus, dLastErr, dRespBody  string
+				dAttempts                                         int
+				dRespCode                                         *int
+				dHistRaw                                          []byte
+				dNextAt, dDelivAt                                 *time.Time
+				dCreatedAt                                        time.Time
+			)
+			if dRows.Scan(
+				&did, &destID, &destName, &destType,
+				&dStatus, &dAttempts, &dLastErr, &dRespCode, &dRespBody,
+				&dHistRaw, &dNextAt, &dDelivAt, &dCreatedAt,
+			) == nil {
+				var dHist []any
+				_ = json.Unmarshal(dHistRaw, &dHist)
+				if dHist == nil {
+					dHist = []any{}
+				}
+				destDeliveries = append(destDeliveries, map[string]any{
+					"id":               did,
+					"destination_id":   destID,
+					"destination_name": destName,
+					"destination_type": destType,
+					"status":           dStatus,
+					"attempts":         dAttempts,
+					"last_error":       dLastErr,
+					"response_code":    dRespCode,
+					"response_body":    dRespBody,
+					"history":          dHist,
+					"next_attempt_at":  dNextAt,
+					"delivered_at":     dDelivAt,
+					"created_at":       dCreatedAt,
+				})
+			}
+		}
+		dRows.Close()
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":                     id,
 		"external_id":            extID,
@@ -316,7 +366,44 @@ func (s *Server) handleGetEvent(w http.ResponseWriter, r *http.Request) {
 		"delivery_response_code": respCode,
 		"delivery_response_body": respBody,
 		"delivery_history":       history,
+		"destination_deliveries": destDeliveries,
 	})
+}
+
+func (s *Server) handleReplayDestinationDelivery(w http.ResponseWriter, r *http.Request) {
+	p := mustPrincipal(r)
+	if !p.HasScope("write") {
+		writeError(w, http.StatusForbidden, "write scope required")
+		return
+	}
+	eventID, err := parseUUIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid event id")
+		return
+	}
+	deliveryID, err := parseUUIDParam(r, "delivery_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid delivery id")
+		return
+	}
+	tag, err := s.pool.Exec(r.Context(), `
+		UPDATE event_deliveries
+		SET status = 'pending',
+		    attempts = 0,
+		    last_error = '',
+		    next_attempt_at = NOW(),
+		    locked_until = NULL,
+		    updated_at = NOW()
+		WHERE id = $1 AND event_id = $2 AND org_id = $3
+	`, deliveryID, eventID, p.OrgID)
+	if err != nil || tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "destination delivery not found")
+		return
+	}
+	if s.worker != nil {
+		s.worker.Notify()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "queued", "delivery_id": deliveryID})
 }
 
 func (s *Server) handleReplayEvent(w http.ResponseWriter, r *http.Request) {

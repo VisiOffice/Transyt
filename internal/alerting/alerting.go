@@ -73,7 +73,7 @@ func (m *Monitor) Run(ctx context.Context) {
 func (m *Monitor) checkTimeThresholds(ctx context.Context) {
 	rows, err := m.pool.Query(ctx, `
 		SELECT d.id, d.org_id, d.destination_type, d.name, d.config, d.secret_enc,
-		       d.time_threshold_minutes,
+		       d.payload_template, d.signing_scheme, d.time_threshold_minutes,
 		       e.id, e.provider, e.account_slug, e.event_type_raw, e.external_id,
 		       e.payload_raw, e.received_at
 		FROM destinations d
@@ -104,12 +104,14 @@ func (m *Monitor) checkTimeThresholds(ctx context.Context) {
 			destType, destName     string
 			configRaw, payloadRaw  []byte
 			secretEnc              string
+			payloadTmpl, signSchm  string
 			thresholdMins          int
 			prov, slug, evType, extID string
 			receivedAt             time.Time
 		)
 		if err := rows.Scan(
-			&destID, &orgID, &destType, &destName, &configRaw, &secretEnc, &thresholdMins,
+			&destID, &orgID, &destType, &destName, &configRaw, &secretEnc,
+			&payloadTmpl, &signSchm, &thresholdMins,
 			&eventID, &prov, &slug, &evType, &extID, &payloadRaw, &receivedAt,
 		); err != nil {
 			continue
@@ -137,8 +139,16 @@ func (m *Monitor) checkTimeThresholds(ctx context.Context) {
 			ReceivedAt:  receivedAt.UTC().Format(time.RFC3339),
 			AlertReason: fmt.Sprintf("pending_for_%d_minutes", thresholdMins),
 		}
-		if err := m.worker.DeliverToDestination(ctx, destType, destName, configRaw, secretEnc, env); err != nil {
-			slog.Warn("time threshold alert delivery failed", "event_id", eventID, "destination_id", destID, "error", err)
+		outcome := m.worker.DeliverDestinationWithOutcome(ctx, delivery.DestinationSpec{
+			Type:            destType,
+			Name:            destName,
+			ConfigRaw:       configRaw,
+			SecretEnc:       secretEnc,
+			PayloadTemplate: payloadTmpl,
+			SigningScheme:   signSchm,
+		}, env)
+		if outcome.Err != nil {
+			slog.Warn("time threshold alert delivery failed", "event_id", eventID, "destination_id", destID, "error", outcome.Err)
 		}
 	}
 }

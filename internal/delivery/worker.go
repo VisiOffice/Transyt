@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -125,9 +126,10 @@ func (w *Worker) Run(ctx context.Context) {
 	defer ticker.Stop()
 
 	for {
-		processed := w.processBatch(ctx)
-		if processed >= w.concurrency {
-			// Drain immediately if the batch was full.
+		processedEvents := w.processBatch(ctx)
+		processedDests := w.processDestinationBatch(ctx)
+		if processedEvents >= w.concurrency || processedDests >= w.concurrency {
+			// Drain immediately if either batch was full.
 			select {
 			case <-ctx.Done():
 				return
@@ -461,11 +463,52 @@ type destinationRow struct {
 	Condition        string
 	AlertMode        string
 	FailureThreshold int
+	PayloadTemplate  string
+	SigningScheme    string
+}
+
+// DestinationSpec describes how to render, sign, and deliver to one destination.
+type DestinationSpec struct {
+	Type            string
+	Name            string
+	ConfigRaw       []byte
+	SecretEnc       string
+	PayloadTemplate string
+	SigningScheme   string
+}
+
+// DestinationDeliveryOutcome holds the HTTP result of a destination delivery attempt.
+type DestinationDeliveryOutcome struct {
+	StatusCode   *int
+	ResponseBody string
+	Err          error
+}
+
+type queuedDestDelivery struct {
+	DeliveryID      uuid.UUID
+	OrgID           uuid.UUID
+	EventID         uuid.UUID
+	DestinationID   uuid.UUID
+	Attempts        int
+	HistoryRaw      []byte
+	Provider        string
+	AccountSlug     string
+	ExternalID      string
+	EventTypeRaw    string
+	PayloadRaw      []byte
+	ReceivedAt      time.Time
+	DestType        string
+	DestName        string
+	ConfigRaw       []byte
+	SecretEnc       string
+	PayloadTemplate string
+	SigningScheme   string
 }
 
 func (w *Worker) fanOut(ctx context.Context, ev queuedEvent, envelope DeliveryPayload, deliveryFailed bool) {
 	rows, err := w.pool.Query(ctx, `
-		SELECT id, destination_type, name, config, secret_enc, condition, alert_mode, failure_threshold
+		SELECT id, destination_type, name, config, secret_enc, condition, alert_mode,
+		       failure_threshold, payload_template, signing_scheme
 		FROM destinations
 		WHERE provider_account_id = $1 AND enabled = TRUE
 		ORDER BY position ASC, created_at ASC
@@ -479,7 +522,10 @@ func (w *Worker) fanOut(ctx context.Context, ev queuedEvent, envelope DeliveryPa
 	var dests []destinationRow
 	for rows.Next() {
 		var d destinationRow
-		if err := rows.Scan(&d.ID, &d.Type, &d.Name, &d.ConfigRaw, &d.SecretEnc, &d.Condition, &d.AlertMode, &d.FailureThreshold); err != nil {
+		if err := rows.Scan(
+			&d.ID, &d.Type, &d.Name, &d.ConfigRaw, &d.SecretEnc, &d.Condition,
+			&d.AlertMode, &d.FailureThreshold, &d.PayloadTemplate, &d.SigningScheme,
+		); err != nil {
 			continue
 		}
 		dests = append(dests, d)
@@ -497,6 +543,7 @@ func (w *Worker) fanOut(ctx context.Context, ev queuedEvent, envelope DeliveryPa
 		DeliveryFailed: deliveryFailed,
 	}
 
+	enqueued := 0
 	for _, d := range dests {
 		matched, err := EvaluateCondition(d.Condition, env)
 		if err != nil {
@@ -516,72 +563,337 @@ func (w *Worker) fanOut(ctx context.Context, ev queuedEvent, envelope DeliveryPa
 			continue
 		}
 
-		if err := w.DeliverToDestination(ctx, d.Type, d.Name, d.ConfigRaw, d.SecretEnc, envelope); err != nil {
-			slog.Warn("destination fan-out failed", "destination_id", d.ID, "type", d.Type, "error", err)
+		tag, err := w.pool.Exec(ctx, `
+			INSERT INTO event_deliveries (org_id, event_id, destination_id, status, next_attempt_at)
+			VALUES ($1, $2, $3, 'pending', NOW())
+			ON CONFLICT (event_id, destination_id) DO NOTHING
+		`, ev.OrgID, ev.ID, d.ID)
+		if err != nil {
+			slog.Error("enqueue destination delivery", "event_id", ev.ID, "destination_id", d.ID, "error", err)
+			continue
 		}
+		if tag.RowsAffected() > 0 {
+			enqueued++
+		}
+	}
+	if enqueued > 0 {
+		w.Notify()
 	}
 }
 
-// DeliverToDestination sends an envelope to a single webhook, email, Slack, or Discord destination.
-func (w *Worker) DeliverToDestination(ctx context.Context, destType, destName string, configRaw []byte, secretEnc string, envelope DeliveryPayload) error {
-	var cfg map[string]any
-	_ = json.Unmarshal(configRaw, &cfg)
+func (w *Worker) claimDestinationBatch(ctx context.Context, limit int) ([]queuedDestDelivery, error) {
+	rows, err := w.pool.Query(ctx, `
+		WITH claimed AS (
+			SELECT ed.id
+			FROM event_deliveries ed
+			JOIN destinations d ON d.id = ed.destination_id
+			WHERE ed.status = 'pending'
+			  AND d.enabled = TRUE
+			  AND (ed.next_attempt_at IS NULL OR ed.next_attempt_at <= NOW())
+			  AND (ed.locked_until IS NULL OR ed.locked_until <= NOW())
+			ORDER BY ed.next_attempt_at ASC NULLS FIRST, ed.created_at ASC
+			LIMIT $1
+			FOR UPDATE OF ed SKIP LOCKED
+		)
+		UPDATE event_deliveries ed
+		SET locked_until = NOW() + $2::interval,
+		    updated_at = NOW()
+		FROM claimed,
+		     events e,
+		     destinations d
+		WHERE ed.id = claimed.id
+		  AND e.id = ed.event_id
+		  AND d.id = ed.destination_id
+		RETURNING ed.id, ed.org_id, ed.event_id, ed.destination_id, ed.attempts, ed.history,
+		          e.provider, e.account_slug, e.external_id, e.event_type_raw, e.payload_raw, e.received_at,
+		          d.destination_type, d.name, d.config, d.secret_enc, d.payload_template, d.signing_scheme
+	`, limit, fmt.Sprintf("%d seconds", int(leaseDuration.Seconds())))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
-	switch destType {
+	var batch []queuedDestDelivery
+	for rows.Next() {
+		var item queuedDestDelivery
+		if err := rows.Scan(
+			&item.DeliveryID, &item.OrgID, &item.EventID, &item.DestinationID, &item.Attempts, &item.HistoryRaw,
+			&item.Provider, &item.AccountSlug, &item.ExternalID, &item.EventTypeRaw, &item.PayloadRaw, &item.ReceivedAt,
+			&item.DestType, &item.DestName, &item.ConfigRaw, &item.SecretEnc, &item.PayloadTemplate, &item.SigningScheme,
+		); err != nil {
+			return nil, err
+		}
+		batch = append(batch, item)
+	}
+	return batch, rows.Err()
+}
+
+func (w *Worker) processDestinationBatch(ctx context.Context) int {
+	batch, err := w.claimDestinationBatch(ctx, w.concurrency)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("failed to claim destination delivery batch", "error", err)
+		}
+		return 0
+	}
+	if len(batch) == 0 {
+		return 0
+	}
+
+	var wg sync.WaitGroup
+	for _, item := range batch {
+		wg.Add(1)
+		go func(item queuedDestDelivery) {
+			defer wg.Done()
+			w.deliverQueuedDestination(ctx, item)
+		}(item)
+	}
+	wg.Wait()
+	return len(batch)
+}
+
+func (w *Worker) deliverQueuedDestination(ctx context.Context, item queuedDestDelivery) {
+	var payloadMap map[string]any
+	_ = json.Unmarshal(item.PayloadRaw, &payloadMap)
+
+	envelope := DeliveryPayload{
+		EventID:     item.EventID.String(),
+		Provider:    item.Provider,
+		AccountSlug: item.AccountSlug,
+		EventType:   item.EventTypeRaw,
+		ExternalID:  item.ExternalID,
+		Payload:     payloadMap,
+		ReceivedAt:  item.ReceivedAt.UTC().Format(time.RFC3339),
+	}
+
+	outcome := w.DeliverDestinationWithOutcome(ctx, DestinationSpec{
+		Type:            item.DestType,
+		Name:            item.DestName,
+		ConfigRaw:       item.ConfigRaw,
+		SecretEnc:       item.SecretEnc,
+		PayloadTemplate: item.PayloadTemplate,
+		SigningScheme:   item.SigningScheme,
+	}, envelope)
+
+	nextAttempt := item.Attempts + 1
+	if outcome.Err == nil {
+		history := appendHistory(item.HistoryRaw, AttemptRecord{
+			Attempt:      nextAttempt,
+			Timestamp:    time.Now().UTC().Format(time.RFC3339),
+			Success:      true,
+			StatusCode:   outcome.StatusCode,
+			ResponseBody: truncate(outcome.ResponseBody, 500),
+		})
+		_, err := w.pool.Exec(ctx, `
+			UPDATE event_deliveries
+			SET status = 'delivered',
+			    attempts = $2,
+			    delivered_at = NOW(),
+			    next_attempt_at = NULL,
+			    locked_until = NULL,
+			    last_error = '',
+			    response_code = $3,
+			    response_body = $4,
+			    history = $5::jsonb,
+			    updated_at = NOW()
+			WHERE id = $1
+		`, item.DeliveryID, nextAttempt, outcome.StatusCode, truncate(outcome.ResponseBody, 2000), history)
+		if err != nil {
+			slog.Error("record destination delivery success", "delivery_id", item.DeliveryID, "error", err)
+			return
+		}
+		slog.Info("delivered to destination", "delivery_id", item.DeliveryID, "event_id", item.EventID, "destination", item.DestName, "type", item.DestType, "attempt", nextAttempt)
+		return
+	}
+
+	exhausted := nextAttempt >= w.maxAttempts
+	newStatus := "pending"
+	var nextRetry *time.Time
+	if exhausted {
+		newStatus = "failed"
+	} else {
+		t := calculateNextRetry(nextAttempt)
+		nextRetry = &t
+	}
+
+	errMsg := outcome.Err.Error()
+	history := appendHistory(item.HistoryRaw, AttemptRecord{
+		Attempt:      nextAttempt,
+		Timestamp:    time.Now().UTC().Format(time.RFC3339),
+		Success:      false,
+		StatusCode:   outcome.StatusCode,
+		ResponseBody: truncate(outcome.ResponseBody, 500),
+		Error:        truncate(errMsg, 500),
+	})
+	_, err := w.pool.Exec(ctx, `
+		UPDATE event_deliveries
+		SET status = $2,
+		    attempts = $3,
+		    next_attempt_at = $4,
+		    locked_until = NULL,
+		    last_error = $5,
+		    response_code = $6,
+		    response_body = $7,
+		    history = $8::jsonb,
+		    updated_at = NOW()
+		WHERE id = $1
+	`, item.DeliveryID, newStatus, nextAttempt, nextRetry, truncate(errMsg, 1000), outcome.StatusCode, truncate(outcome.ResponseBody, 2000), history)
+	if err != nil {
+		slog.Error("record destination delivery failure", "delivery_id", item.DeliveryID, "error", err)
+		return
+	}
+	slog.Warn("destination delivery failed", "delivery_id", item.DeliveryID, "event_id", item.EventID, "destination", item.DestName, "attempt", nextAttempt, "exhausted", exhausted, "error", errMsg)
+}
+
+// DeliverToDestination sends an envelope to a single destination using default template/signing settings.
+func (w *Worker) DeliverToDestination(ctx context.Context, destType, destName string, configRaw []byte, secretEnc string, envelope DeliveryPayload) error {
+	return w.DeliverDestinationWithOutcome(ctx, DestinationSpec{
+		Type:      destType,
+		Name:      destName,
+		ConfigRaw: configRaw,
+		SecretEnc: secretEnc,
+	}, envelope).Err
+}
+
+// DeliverDestinationWithOutcome renders any payload template, signs the request, and delivers to a destination.
+func (w *Worker) DeliverDestinationWithOutcome(ctx context.Context, spec DestinationSpec, envelope DeliveryPayload) DestinationDeliveryOutcome {
+	var cfg map[string]any
+	_ = json.Unmarshal(spec.ConfigRaw, &cfg)
+
+	eventURL := fmt.Sprintf("%s/events/%s", w.appPublicURL, envelope.EventID)
+	tmplEnv := TemplateEnv{
+		EventID:     envelope.EventID,
+		Provider:    envelope.Provider,
+		AccountSlug: envelope.AccountSlug,
+		EventType:   envelope.EventType,
+		ExternalID:  envelope.ExternalID,
+		ReceivedAt:  envelope.ReceivedAt,
+		EventURL:    eventURL,
+		AlertReason: envelope.AlertReason,
+		Payload:     envelope.Payload,
+	}
+
+	var rendered string
+	if strings.TrimSpace(spec.PayloadTemplate) != "" {
+		var err error
+		rendered, err = RenderTemplate(spec.PayloadTemplate, tmplEnv)
+		if err != nil {
+			return DestinationDeliveryOutcome{Err: fmt.Errorf("render payload template: %w", err)}
+		}
+	}
+
+	switch spec.Type {
 	case "webhook":
 		targetURL, _ := cfg["url"].(string)
 		if err := netutil.ValidateOutboundURL(targetURL, w.allowPrivate); err != nil {
-			return err
+			return DestinationDeliveryOutcome{Err: err}
 		}
-		secret, _ := w.box.Decrypt(secretEnc)
+		secret, _ := w.box.Decrypt(spec.SecretEnc)
 		if secret == "" {
 			if s, ok := cfg["secret"].(string); ok {
 				secret = s
 			}
 		}
-		body, _ := json.Marshal(envelope)
-		ts := strconv.FormatInt(time.Now().Unix(), 10)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
-		if err != nil {
-			return err
+		var body []byte
+		if rendered != "" {
+			if !json.Valid([]byte(rendered)) {
+				return DestinationDeliveryOutcome{Err: errors.New("webhook payload template did not produce valid JSON")}
+			}
+			body = []byte(rendered)
+		} else {
+			body, _ = json.Marshal(envelope)
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Transyt-Timestamp", ts)
-		if secret != "" {
-			req.Header.Set("X-Transyt-Signature", crypto.SignTimestampPayload(secret, ts, body))
+		return w.postSignedJSON(ctx, targetURL, body, secret, spec.SigningScheme, envelope.EventID, spec.Name)
+
+	case "awen":
+		webhookURL, _ := cfg["webhook_url"].(string)
+		if webhookURL == "" {
+			webhookURL, _ = cfg["url"].(string)
 		}
-		resp, err := w.httpClient.Do(req)
-		if err != nil {
-			return err
+		if err := netutil.ValidateOutboundURL(webhookURL, w.allowPrivate); err != nil {
+			return DestinationDeliveryOutcome{Err: err}
 		}
-		defer resp.Body.Close()
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("webhook destination %q returned http %d", destName, resp.StatusCode)
+		secret, _ := w.box.Decrypt(spec.SecretEnc)
+		if secret == "" {
+			if s, ok := cfg["secret"].(string); ok {
+				secret = s
+			}
 		}
-		return nil
+		var body []byte
+		if rendered != "" {
+			trimmed := strings.TrimSpace(rendered)
+			if strings.HasPrefix(trimmed, "{") && json.Valid([]byte(trimmed)) {
+				body = []byte(trimmed)
+			} else {
+				body, _ = json.Marshal(map[string]any{
+					"source":       "transyt",
+					"title":        fmt.Sprintf("[%s] %s", envelope.Provider, envelope.EventType),
+					"text":         rendered,
+					"event_id":     envelope.EventID,
+					"provider":     envelope.Provider,
+					"account_slug": envelope.AccountSlug,
+					"event_type":   envelope.EventType,
+					"external_id":  envelope.ExternalID,
+					"event_url":    eventURL,
+					"received_at":  envelope.ReceivedAt,
+				})
+			}
+		} else {
+			body, _ = json.Marshal(map[string]any{
+				"source":       "transyt",
+				"title":        fmt.Sprintf("[%s] %s", envelope.Provider, envelope.EventType),
+				"text":         fmt.Sprintf("[%s] %s (%s) — %s", envelope.Provider, envelope.EventType, envelope.AccountSlug, eventURL),
+				"event_id":     envelope.EventID,
+				"provider":     envelope.Provider,
+				"account_slug": envelope.AccountSlug,
+				"event_type":   envelope.EventType,
+				"external_id":  envelope.ExternalID,
+				"event_url":    eventURL,
+				"received_at":  envelope.ReceivedAt,
+				"payload":      envelope.Payload,
+			})
+		}
+		return w.postSignedJSON(ctx, webhookURL, body, secret, spec.SigningScheme, envelope.EventID, spec.Name)
 
 	case "slack":
 		webhookURL, _ := cfg["webhook_url"].(string)
 		if err := netutil.ValidateOutboundURL(webhookURL, w.allowPrivate); err != nil {
-			return err
+			return DestinationDeliveryOutcome{Err: err}
 		}
-		eventURL := fmt.Sprintf("%s/events/%s", w.appPublicURL, envelope.EventID)
-		slackBody := map[string]any{
-			"text": fmt.Sprintf("[%s] %s (%s) — %s", envelope.Provider, envelope.EventType, envelope.AccountSlug, eventURL),
+		var body []byte
+		if rendered != "" {
+			trimmed := strings.TrimSpace(rendered)
+			if strings.HasPrefix(trimmed, "{") && json.Valid([]byte(trimmed)) {
+				body = []byte(trimmed)
+			} else {
+				body, _ = json.Marshal(map[string]any{"text": rendered})
+			}
+		} else {
+			body, _ = json.Marshal(map[string]any{
+				"text": fmt.Sprintf("[%s] %s (%s) — %s", envelope.Provider, envelope.EventType, envelope.AccountSlug, eventURL),
+			})
 		}
-		return w.postJSON(ctx, webhookURL, slackBody)
+		return w.postRawJSON(ctx, webhookURL, body, spec.Name)
 
 	case "discord":
 		webhookURL, _ := cfg["webhook_url"].(string)
 		if err := netutil.ValidateOutboundURL(webhookURL, w.allowPrivate); err != nil {
-			return err
+			return DestinationDeliveryOutcome{Err: err}
 		}
-		eventURL := fmt.Sprintf("%s/events/%s", w.appPublicURL, envelope.EventID)
-		discordBody := map[string]any{
-			"content": fmt.Sprintf("**[%s]** `%s` (%s)\n%s", envelope.Provider, envelope.EventType, envelope.AccountSlug, eventURL),
+		var body []byte
+		if rendered != "" {
+			trimmed := strings.TrimSpace(rendered)
+			if strings.HasPrefix(trimmed, "{") && json.Valid([]byte(trimmed)) {
+				body = []byte(trimmed)
+			} else {
+				body, _ = json.Marshal(map[string]any{"content": rendered})
+			}
+		} else {
+			body, _ = json.Marshal(map[string]any{
+				"content": fmt.Sprintf("**[%s]** `%s` (%s)\n%s", envelope.Provider, envelope.EventType, envelope.AccountSlug, eventURL),
+			})
 		}
-		return w.postJSON(ctx, webhookURL, discordBody)
+		return w.postRawJSON(ctx, webhookURL, body, spec.Name)
 
 	case "email":
 		rawAddrs, _ := cfg["addresses"].([]any)
@@ -592,20 +904,87 @@ func (w *Worker) DeliverToDestination(ctx context.Context, destType, destName st
 			}
 		}
 		if len(addrs) == 0 {
-			return errors.New("email destination has no addresses")
+			return DestinationDeliveryOutcome{Err: errors.New("email destination has no addresses")}
 		}
 		subject := fmt.Sprintf("[Transyt] %s: %s", envelope.Provider, envelope.EventType)
-		body := fmt.Sprintf("Provider: %s\nAccount: %s\nEvent Type: %s\nExternal ID: %s\nView: %s/events/%s\n",
-			envelope.Provider, envelope.AccountSlug, envelope.EventType, envelope.ExternalID, w.appPublicURL, envelope.EventID)
-		if inc, ok := cfg["include_payload"].(bool); !ok || inc {
-			pretty, _ := json.MarshalIndent(envelope.Payload, "", "  ")
-			body += "\nPayload:\n" + string(pretty) + "\n"
+		body := rendered
+		if body == "" {
+			body = fmt.Sprintf("Provider: %s\nAccount: %s\nEvent Type: %s\nExternal ID: %s\nView: %s\n",
+				envelope.Provider, envelope.AccountSlug, envelope.EventType, envelope.ExternalID, eventURL)
+			if inc, ok := cfg["include_payload"].(bool); !ok || inc {
+				pretty, _ := json.MarshalIndent(envelope.Payload, "", "  ")
+				body += "\nPayload:\n" + string(pretty) + "\n"
+			}
 		}
-		return w.mailer.Send(ctx, addrs, subject, body)
+		return DestinationDeliveryOutcome{Err: w.mailer.Send(ctx, addrs, subject, body)}
 
 	default:
-		return fmt.Errorf("unknown destination type %q", destType)
+		return DestinationDeliveryOutcome{Err: fmt.Errorf("unknown destination type %q", spec.Type)}
 	}
+}
+
+func (w *Worker) postSignedJSON(ctx context.Context, targetURL string, body []byte, secret, signingScheme, eventID, destName string) DestinationDeliveryOutcome {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return DestinationDeliveryOutcome{Err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	if signingScheme == "standard_webhooks" {
+		msgID := "msg_" + eventID
+		req.Header.Set("webhook-id", msgID)
+		req.Header.Set("webhook-timestamp", ts)
+		if secret != "" {
+			req.Header.Set("webhook-signature", crypto.SignStandardWebhook(secret, msgID, ts, body))
+		}
+	} else {
+		req.Header.Set("X-Transyt-Timestamp", ts)
+		if secret != "" {
+			req.Header.Set("X-Transyt-Signature", crypto.SignTimestampPayload(secret, ts, body))
+		}
+	}
+
+	resp, err := w.httpClient.Do(req)
+	if err != nil {
+		return DestinationDeliveryOutcome{Err: err}
+	}
+	defer resp.Body.Close()
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	respBody := string(respBytes)
+	code := resp.StatusCode
+	if code < 200 || code >= 300 {
+		return DestinationDeliveryOutcome{
+			StatusCode:   &code,
+			ResponseBody: respBody,
+			Err:          fmt.Errorf("destination %q returned HTTP %d: %s", destName, code, truncate(respBody, 200)),
+		}
+	}
+	return DestinationDeliveryOutcome{StatusCode: &code, ResponseBody: respBody}
+}
+
+func (w *Worker) postRawJSON(ctx context.Context, targetURL string, body []byte, destName string) DestinationDeliveryOutcome {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return DestinationDeliveryOutcome{Err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := w.httpClient.Do(req)
+	if err != nil {
+		return DestinationDeliveryOutcome{Err: err}
+	}
+	defer resp.Body.Close()
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	respBody := string(respBytes)
+	code := resp.StatusCode
+	if code < 200 || code >= 300 {
+		return DestinationDeliveryOutcome{
+			StatusCode:   &code,
+			ResponseBody: respBody,
+			Err:          fmt.Errorf("destination %q returned HTTP %d: %s", destName, code, truncate(respBody, 200)),
+		}
+	}
+	return DestinationDeliveryOutcome{StatusCode: &code, ResponseBody: respBody}
 }
 
 // TestDelivery sends a synthetic signed transyt.url_verification event to a provider account's effective delivery URL.
@@ -692,25 +1071,6 @@ func (w *Worker) TestDelivery(ctx context.Context, orgID, accountID uuid.UUID) (
 		Message:      fmt.Sprintf("Endpoint returned HTTP %d", code),
 		ResponseBody: truncate(string(respBytes), 500),
 	}, nil
-}
-
-func (w *Worker) postJSON(ctx context.Context, targetURL string, payload any) error {
-	b, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := w.httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("POST %s returned http %d", targetURL, resp.StatusCode)
-	}
-	return nil
 }
 
 func calculateNextRetry(attempts int) time.Time {

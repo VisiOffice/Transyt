@@ -15,7 +15,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { useEvent, useMe, useReplayEvent } from "../api/hooks";
+import { useEvent, useMe, useReplayDestinationDelivery, useReplayEvent } from "../api/hooks";
 import {
   flattenObject,
   formatTimestamp,
@@ -30,6 +30,7 @@ export default function EventDetailPage() {
   const { data: me } = useMe();
   const { data: event, isLoading } = useEvent(id);
   const replay = useReplayEvent();
+  const replayDest = useReplayDestinationDelivery(id);
   const [payloadView, setPayloadView] = useState("raw");
   const tz = me?.organization?.timezone;
 
@@ -261,6 +262,57 @@ export default function EventDetailPage() {
                 <Text type="supporting" color="secondary">No delivery attempts recorded yet.</Text>
               )}
             </Stack>
+
+            {(event.destination_deliveries?.length ?? 0) > 0 && (
+              <>
+                <Divider />
+                <Stack gap={3}>
+                  <Heading level={4}>
+                    Fan-out Destination Deliveries ({event.destination_deliveries?.length})
+                  </Heading>
+                  <Stack gap={2}>
+                    {(event.destination_deliveries || []).map((dd) => (
+                      <Card key={dd.id} padding={3} variant="muted">
+                        <Stack gap={2}>
+                          <HStack justify="between" align="center" wrap="wrap" gap={2}>
+                            <HStack gap={2} align="center" wrap="wrap">
+                              <Text weight="semibold">{dd.destination_name}</Text>
+                              <Badge variant="neutral" label={dd.destination_type} />
+                              <Badge variant={statusBadgeVariant(dd.status)} label={dd.status} />
+                              {dd.response_code && <Text type="code">HTTP {dd.response_code}</Text>}
+                              <Text type="supporting" color="secondary">
+                                {dd.attempts} attempt{dd.attempts === 1 ? "" : "s"}
+                              </Text>
+                            </HStack>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              label="Replay"
+                              icon={<RotateCcw size={13} />}
+                              isLoading={replayDest.isPending}
+                              onClick={async () => {
+                                try {
+                                  await replayDest.mutateAsync(dd.id);
+                                  showToast({ body: `Queued replay for ${dd.destination_name}` });
+                                } catch (err) {
+                                  showToast({
+                                    type: "error",
+                                    body: err instanceof Error ? err.message : "Replay failed",
+                                  });
+                                }
+                              }}
+                            />
+                          </HStack>
+                          {dd.last_error && (
+                            <Text type="code" color="secondary">{dd.last_error}</Text>
+                          )}
+                        </Stack>
+                      </Card>
+                    ))}
+                  </Stack>
+                </Stack>
+              </>
+            )}
           </Stack>
         </Card>
       </Grid>

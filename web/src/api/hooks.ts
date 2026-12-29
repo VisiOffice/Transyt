@@ -236,6 +236,8 @@ export function useCreateDestination(accountId: string) {
       alert_mode?: string;
       failure_threshold?: number;
       time_threshold_minutes?: number | null;
+      payload_template?: string;
+      signing_scheme?: string;
     }) =>
       apiRequest<Destination>(`/provider_accounts/${accountId}/destinations`, {
         method: "POST",
@@ -260,6 +262,8 @@ export function useUpdateDestination(accountId: string) {
       alert_mode?: string;
       failure_threshold?: number;
       time_threshold_minutes?: number | null;
+      payload_template?: string;
+      signing_scheme?: string;
     }) =>
       apiRequest<Destination>(`/provider_accounts/${accountId}/destinations/${destId}`, {
         method: "PATCH",
@@ -341,6 +345,19 @@ export function useReplayEvent() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["events"] });
       qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+export function useReplayDestinationDelivery(eventId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (deliveryId: string) =>
+      apiRequest<{ status: string }>(`/events/${eventId}/deliveries/${deliveryId}/replay`, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["events", eventId] });
     },
   });
 }

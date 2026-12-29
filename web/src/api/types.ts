@@ -75,8 +75,9 @@ export type ProviderAccount = {
   created_at: string;
 };
 
-export type DestinationType = "webhook" | "email" | "slack" | "discord";
+export type DestinationType = "webhook" | "email" | "slack" | "discord" | "awen";
 export type AlertMode = "immediate" | "threshold" | "digest";
+export type SigningScheme = "transyt" | "standard_webhooks";
 
 export type Destination = {
   id: string;
@@ -90,8 +91,26 @@ export type Destination = {
   alert_mode: AlertMode;
   failure_threshold: number;
   time_threshold_minutes: number | null;
+  payload_template?: string;
+  signing_scheme?: SigningScheme;
   created_at: string;
   updated_at: string;
+};
+
+export type DestinationDelivery = {
+  id: string;
+  destination_id: string;
+  destination_name: string;
+  destination_type: DestinationType;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  last_error: string;
+  response_code?: number | null;
+  response_body?: string;
+  history?: DeliveryAttempt[];
+  next_attempt_at?: string | null;
+  delivered_at?: string | null;
+  created_at: string;
 };
 
 export interface TestDeliveryResult {
@@ -130,6 +149,7 @@ export type WebhookEvent = {
   delivery_response_code?: number | null;
   delivery_response_body?: string;
   delivery_history?: DeliveryAttempt[];
+  destination_deliveries?: DestinationDelivery[];
   headers?: Record<string, unknown>;
   payload?: Record<string, unknown>;
 };

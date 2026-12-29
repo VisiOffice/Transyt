@@ -133,6 +133,25 @@ func SignTimestampPayload(secret, timestamp string, body []byte) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// SignStandardWebhook computes a Standard Webhooks (Svix) v1 signature:
+// "v1," + base64(HMAC-SHA256(key, "<msgID>.<timestamp>.<body>")).
+// If secret starts with "whsec_", the remainder is base64-decoded as the key.
+func SignStandardWebhook(secret, msgID, timestamp string, body []byte) string {
+	key := []byte(secret)
+	if strings.HasPrefix(secret, "whsec_") {
+		if decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_")); err == nil && len(decoded) > 0 {
+			key = decoded
+		}
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(msgID))
+	mac.Write([]byte("."))
+	mac.Write([]byte(timestamp))
+	mac.Write([]byte("."))
+	mac.Write(body)
+	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
 // ConstantTimeEqual compares two strings in constant time.
 func ConstantTimeEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1

@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/v1/events/replay_failed", s.handleReplayFailedEvents)
 	apiMux.HandleFunc("GET /api/v1/events/{id}", s.handleGetEvent)
 	apiMux.HandleFunc("POST /api/v1/events/{id}/replay", s.handleReplayEvent)
+	apiMux.HandleFunc("POST /api/v1/events/{id}/deliveries/{delivery_id}/replay", s.handleReplayDestinationDelivery)
 
 	apiMux.HandleFunc("GET /api/v1/api_keys", s.handleListAPIKeys)
 	apiMux.HandleFunc("POST /api/v1/api_keys", s.handleCreateAPIKey)
