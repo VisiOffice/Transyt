@@ -140,3 +140,160 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   word-break: break-all;
 }
+
+/* Wide categorized Add Endpoint modal */
+.endpoint-modal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px;
+  padding: 16px 20px 20px;
+}
+
+@media (max-width: 780px) {
+  .endpoint-modal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.provider-picker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 20px;
+  border-right: 1px solid var(--color-border);
+}
+
+@media (max-width: 780px) {
+  .provider-picker-panel {
+    padding-right: 0;
+    padding-bottom: 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+}
+
+.provider-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.provider-category-pill {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+  color: var(--color-text-secondary, #a1a1aa);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.provider-category-pill:hover {
+  background: var(--color-background-muted);
+  color: var(--color-text-primary, inherit);
+}
+
+.provider-category-pill.is-active {
+  background: light-dark(#18181b, #f4f4f5);
+  color: light-dark(#ffffff, #09090b);
+  border-color: transparent;
+}
+
+.provider-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+  align-content: start;
+}
+
+.provider-card-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.provider-card-option:hover {
+  background: var(--color-background-muted);
+  border-color: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.2));
+}
+
+.provider-card-option.is-selected {
+  border-color: #3b82f6;
+  background: light-dark(rgba(59, 130, 246, 0.08), rgba(59, 130, 246, 0.14));
+}
+
+.provider-card-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.provider-card-option-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-card-option-cat {
+  font-size: 11px;
+  color: var(--color-text-secondary, #a1a1aa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-card-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #3b82f6;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.provider-empty-search {
+  grid-column: 1 / -1;
+  padding: 32px 12px;
+  text-align: center;
+}
+
+.endpoint-config-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  min-width: 0;
+}
+
+.selected-provider-summary {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+}
+
+.endpoint-modal-actions {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}

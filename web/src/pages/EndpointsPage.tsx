@@ -14,20 +14,18 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Banner } from "@astryxdesign/core/Banner";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
 import {
   useCreateProject,
-  useCreateProviderAccount,
   useDeleteProject,
   useDeleteProviderAccount,
   useProjects,
   useProviderAccounts,
-  useProvidersCatalog,
 } from "../api/hooks";
 import type { Project, ProviderAccount } from "../api/types";
 import { getProviderHint } from "../lib/format";
+import CreateEndpointDialog from "../components/CreateEndpointDialog";
 
 export default function EndpointsPage() {
   const navigate = useNavigate();
@@ -39,10 +37,6 @@ export default function EndpointsPage() {
 
   // Create Endpoint modal
   const [addEndpointOpen, setAddEndpointOpen] = useState(false);
-  const [newProvider, setNewProvider] = useState("stripe");
-  const [newSlug, setNewSlug] = useState("");
-  const [newProjectId, setNewProjectId] = useState("");
-  const [newDeliveryURL, setNewDeliveryURL] = useState("");
 
   // Create Project modal
   const [addProjectOpen, setAddProjectOpen] = useState(false);
@@ -52,49 +46,16 @@ export default function EndpointsPage() {
 
   const { data: accounts, isLoading: accountsLoading } = useProviderAccounts();
   const { data: projects, isLoading: projectsLoading } = useProjects();
-  const { data: catalog } = useProvidersCatalog();
 
-  const createAccount = useCreateProviderAccount();
   const deleteAccount = useDeleteProviderAccount();
   const createProject = useCreateProject();
   const deleteProject = useDeleteProject();
-
-  const providerOptions = (catalog?.providers || []).map((p) => ({
-    value: p,
-    label: `${getProviderHint(p).label} (${catalog?.categories[p] || "Other"})`,
-  }));
-
-  const projectOptions = [
-    { value: "", label: "No project" },
-    ...(projects || []).map((p) => ({ value: p.id, label: p.name })),
-  ];
 
   const filteredAccounts = (accounts || []).filter((a) => {
     if (filterProvider !== "all" && a.provider !== filterProvider) return false;
     if (filterProject !== "all" && (a.project_id || "none") !== filterProject) return false;
     return true;
   });
-
-  const handleCreateEndpoint = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSlug.trim()) return;
-    try {
-      const created = await createAccount.mutateAsync({
-        provider: newProvider,
-        account_slug: newSlug.trim(),
-        project_id: newProjectId || null,
-        delivery_url: newDeliveryURL.trim(),
-        skip_signature_verification: getProviderHint(newProvider).authMode === "skip",
-      });
-      showToast({ body: "Endpoint created — configure signing secret & destinations" });
-      setAddEndpointOpen(false);
-      setNewSlug("");
-      setNewDeliveryURL("");
-      navigate(`/endpoints/${created.id}`);
-    } catch (err) {
-      showToast({ type: "error", body: err instanceof Error ? err.message : "Failed to create endpoint" });
-    }
-  };
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,8 +84,6 @@ export default function EndpointsPage() {
       </Stack>
     );
   }
-
-  const hint = getProviderHint(newProvider);
 
   return (
     <Stack gap={5}>
@@ -378,58 +337,10 @@ export default function EndpointsPage() {
       </Card>
 
       {/* Add Endpoint Dialog */}
-      <Dialog isOpen={addEndpointOpen} onOpenChange={setAddEndpointOpen} width={520} purpose="form">
-        <DialogHeader
-          title="Add webhook endpoint"
-          subtitle="Choose a provider and unique slug to generate your ingest URL."
-          onOpenChange={setAddEndpointOpen}
-        />
-        <form onSubmit={handleCreateEndpoint}>
-          <Stack gap={4} padding={4}>
-            <Selector
-              label="Provider"
-              value={newProvider}
-              onChange={setNewProvider}
-              options={providerOptions}
-              isRequired
-            />
-            {hint.note && <Banner status="info" title={hint.label} description={hint.note} />}
-            <TextInput
-              label="Account slug"
-              value={newSlug}
-              onChange={(v) => setNewSlug(v.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
-              placeholder="e.g. billing-prod"
-              description="Appears in /webhooks/{provider}/{account_slug}"
-              isRequired
-            />
-            <Selector
-              label="Project"
-              value={newProjectId}
-              onChange={setNewProjectId}
-              options={projectOptions}
-              isOptional
-            />
-            <TextInput
-              label="Delivery URL override"
-              type="url"
-              value={newDeliveryURL}
-              onChange={setNewDeliveryURL}
-              placeholder="https://api.example.com/webhooks/transyt"
-              description="Leave blank to inherit the project delivery URL or run in notification-only mode."
-              isOptional
-            />
-            <HStack gap={2} justify="end">
-              <Button variant="secondary" label="Cancel" onClick={() => setAddEndpointOpen(false)} />
-              <Button
-                type="submit"
-                variant="primary"
-                label="Create Endpoint"
-                isLoading={createAccount.isPending}
-              />
-            </HStack>
-          </Stack>
-        </form>
-      </Dialog>
+      <CreateEndpointDialog
+        isOpen={addEndpointOpen}
+        onOpenChange={setAddEndpointOpen}
+      />
 
       {/* Create Project Dialog */}
       <Dialog isOpen={addProjectOpen} onOpenChange={setAddProjectOpen} width={480} purpose="form">

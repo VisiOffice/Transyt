@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
+import { ArrowLeft, Copy, Eye, EyeOff, Plus, RefreshCw } from "lucide-react";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Stack, HStack } from "@astryxdesign/core/Stack";
@@ -19,6 +19,7 @@ import {
   useUpdateProject,
 } from "../api/hooks";
 import { getProviderHint } from "../lib/format";
+import CreateEndpointDialog from "../components/CreateEndpointDialog";
 
 export default function ProjectDetailPage() {
   const { id = "" } = useParams();
@@ -34,6 +35,7 @@ export default function ProjectDetailPage() {
   const [description, setDescription] = useState("");
   const [deliveryURL, setDeliveryURL] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  const [addEndpointOpen, setAddEndpointOpen] = useState(false);
 
   useEffect(() => {
     if (project) {
@@ -162,7 +164,16 @@ export default function ProjectDetailPage() {
       </Card>
 
       <Stack gap={3}>
-        <Heading level={3}>Endpoints in {project.name} ({projectAccounts.length})</Heading>
+        <HStack justify="between" align="center">
+          <Heading level={3}>Endpoints in {project.name} ({projectAccounts.length})</Heading>
+          <Button
+            variant="primary"
+            size="sm"
+            label="Add Endpoint"
+            icon={<Plus size={14} />}
+            onClick={() => setAddEndpointOpen(true)}
+          />
+        </HStack>
         {projectAccounts.length > 0 ? (
           <Stack gap={2}>
             {projectAccounts.map((a) => (
@@ -195,6 +206,12 @@ export default function ProjectDetailPage() {
           />
         )}
       </Stack>
+
+      <CreateEndpointDialog
+        isOpen={addEndpointOpen}
+        onOpenChange={setAddEndpointOpen}
+        defaultProjectId={project.id}
+      />
     </Stack>
   );
 }
