@@ -9,9 +9,11 @@ import type {
   EventsResponse,
   MeResponse,
   OrgMember,
+  OutboundSubscription,
   Project,
   ProviderAccount,
   ProvidersCatalog,
+  PublishEventResult,
   TestDeliveryResult,
   WebhookEvent,
 } from "./types";
@@ -297,6 +299,7 @@ export function useTestDestination(accountId: string) {
 
 export interface EventQueryParams {
   provider?: string;
+  direction?: string;
   delivery_status?: string;
   status?: string;
   account_slug?: string;
@@ -360,6 +363,111 @@ export function useReplayDestinationDelivery(eventId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["events", eventId] });
     },
+  });
+}
+
+export function usePublishEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      source: string;
+      event_type: string;
+      payload: Record<string, unknown>;
+      idempotency_key?: string;
+      project_id?: string | null;
+    }) =>
+      apiRequest<PublishEventResult>("/events", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["events"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+export function useSubscriptions() {
+  return useQuery({
+    queryKey: ["subscriptions"],
+    queryFn: () => apiRequest<OutboundSubscription[]>("/subscriptions"),
+  });
+}
+
+export function useCreateSubscription() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      destination_type: string;
+      name: string;
+      enabled?: boolean;
+      config: Record<string, unknown>;
+      source_filter?: string;
+      event_types?: string[];
+      condition?: string;
+      payload_template?: string;
+      signing_scheme?: string;
+      project_id?: string | null;
+    }) =>
+      apiRequest<OutboundSubscription>("/subscriptions", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+  });
+}
+
+export function useUpdateSubscription() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      name?: string;
+      enabled?: boolean;
+      config?: Record<string, unknown>;
+      source_filter?: string;
+      event_types?: string[];
+      condition?: string;
+      payload_template?: string;
+      signing_scheme?: string;
+    }) =>
+      apiRequest<OutboundSubscription>(`/subscriptions/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+  });
+}
+
+export function useDeleteSubscription() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<void>(`/subscriptions/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+  });
+}
+
+export function useRotateSubscriptionSecret() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<OutboundSubscription>(`/subscriptions/${id}/rotate_secret`, {
+        method: "POST",
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+  });
+}
+
+export function useTestSubscription() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<TestDeliveryResult>(`/subscriptions/${id}/test`, {
+        method: "POST",
+      }),
   });
 }
 

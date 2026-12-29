@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   PanelLeft,
+  Send,
   Settings,
   UserPlus,
   Webhook,
@@ -42,6 +43,7 @@ const PLATFORM_NAV = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
   { path: "/events", label: "Events", icon: Activity },
   { path: "/endpoints", label: "Endpoints", icon: Webhook },
+  { path: "/outbound", label: "Outbound", icon: Send },
   { path: "/alerts", label: "Alerts", icon: Bell },
   { path: "/api-keys", label: "API Keys", icon: Key },
   { path: "/settings", label: "Settings", icon: Settings },
@@ -53,6 +55,7 @@ function getBreadcrumbLabel(pathname: string): { section: string; detail?: strin
   if (pathname.startsWith("/events")) return { section: "Events" };
   if (pathname.startsWith("/endpoints/")) return { section: "Endpoints", detail: "Endpoint Details" };
   if (pathname.startsWith("/endpoints")) return { section: "Endpoints" };
+  if (pathname.startsWith("/outbound")) return { section: "Outbound" };
   if (pathname.startsWith("/projects/")) return { section: "Projects", detail: "Project Settings" };
   if (pathname.startsWith("/alerts")) return { section: "Alerts" };
   if (pathname.startsWith("/api-keys")) return { section: "API Keys" };

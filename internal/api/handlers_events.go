@@ -79,6 +79,12 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	if v := strings.TrimSpace(q.Get("provider")); v != "" {
 		addFilter("provider = $%d", strings.ToLower(v))
 	}
+	if v := strings.ToLower(strings.TrimSpace(q.Get("direction"))); v == "inbound" || v == "outbound" {
+		addFilter("direction = $%d", v)
+	}
+	if v := strings.TrimSpace(q.Get("source")); v != "" {
+		addFilter("source = $%d", strings.ToLower(v))
+	}
 	if v := strings.TrimSpace(q.Get("status")); v != "" {
 		addFilter("status = $%d", strings.ToLower(v))
 	}
@@ -114,7 +120,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := fmt.Sprintf(`
-		SELECT id, provider, account_slug, external_id, event_type_raw, event_type,
+		SELECT id, direction, source, provider, account_slug, external_id, event_type_raw, event_type,
 		       status, delivery_status, delivery_attempts, delivery_last_error,
 		       received_at, delivered_at
 		FROM events
@@ -134,14 +140,14 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	events := make([]map[string]any, 0)
 	for rows.Next() {
 		var (
-			id                                                        uuid.UUID
-			prov, slug, extID, evTypeRaw, evType, status, delivStatus string
-			delivAttempts                                             int
-			lastErr                                                   string
-			receivedAt                                                time.Time
-			deliveredAt                                               *time.Time
+			id                                                                       uuid.UUID
+			direction, source, prov, slug, extID, evTypeRaw, evType, status, delivStatus string
+			delivAttempts                                                            int
+			lastErr                                                                  string
+			receivedAt                                                               time.Time
+			deliveredAt                                                              *time.Time
 		)
-		if err := rows.Scan(&id, &prov, &slug, &extID, &evTypeRaw, &evType, &status, &delivStatus, &delivAttempts, &lastErr, &receivedAt, &deliveredAt); err != nil {
+		if err := rows.Scan(&id, &direction, &source, &prov, &slug, &extID, &evTypeRaw, &evType, &status, &delivStatus, &delivAttempts, &lastErr, &receivedAt, &deliveredAt); err != nil {
 			continue
 		}
 		displayType := evType
@@ -150,6 +156,8 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		events = append(events, map[string]any{
 			"id":                id,
+			"direction":         direction,
+			"source":            source,
 			"provider":          prov,
 			"account_slug":      slug,
 			"external_id":       extID,
@@ -248,26 +256,26 @@ func (s *Server) handleGetEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		prov, slug, extID, evTypeRaw, evType, status, delivStatus string
-		payloadRaw, headersRaw, historyRaw                        []byte
-		delivAttempts                                             int
-		lastErr, respBody, deliveryURL                            string
-		respCode                                                  *int
-		receivedAt                                                time.Time
-		deliveredAt, nextDeliveryAt                               *time.Time
+		direction, source, prov, slug, extID, evTypeRaw, evType, status, delivStatus string
+		payloadRaw, headersRaw, historyRaw                                           []byte
+		delivAttempts                                                                int
+		lastErr, respBody, deliveryURL                                               string
+		respCode                                                                     *int
+		receivedAt                                                                   time.Time
+		deliveredAt, nextDeliveryAt                                                  *time.Time
 	)
 	err = s.pool.QueryRow(r.Context(), `
-		SELECT e.provider, e.account_slug, e.external_id, e.event_type_raw, e.event_type,
+		SELECT e.direction, e.source, e.provider, e.account_slug, e.external_id, e.event_type_raw, e.event_type,
 		       e.payload_raw, e.headers_raw, e.status, e.delivery_status, e.delivery_attempts,
 		       e.delivery_last_error, e.delivery_response_code, e.delivery_response_body,
 		       e.delivery_history, e.received_at, e.delivered_at, e.next_delivery_at,
 		       COALESCE(NULLIF(pa.delivery_url, ''), COALESCE(pr.delivery_url, ''))
 		FROM events e
-		JOIN provider_accounts pa ON pa.id = e.provider_account_id
-		LEFT JOIN projects pr ON pr.id = pa.project_id
+		LEFT JOIN provider_accounts pa ON pa.id = e.provider_account_id
+		LEFT JOIN projects pr ON pr.id = COALESCE(pa.project_id, e.project_id)
 		WHERE e.id = $1 AND e.org_id = $2
 	`, id, p.OrgID).Scan(
-		&prov, &slug, &extID, &evTypeRaw, &evType,
+		&direction, &source, &prov, &slug, &extID, &evTypeRaw, &evType,
 		&payloadRaw, &headersRaw, &status, &delivStatus, &delivAttempts,
 		&lastErr, &respCode, &respBody,
 		&historyRaw, &receivedAt, &deliveredAt, &nextDeliveryAt,
@@ -347,6 +355,8 @@ func (s *Server) handleGetEvent(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":                     id,
+		"direction":              direction,
+		"source":                 source,
 		"external_id":            extID,
 		"provider":               prov,
 		"account_slug":           slug,
@@ -417,19 +427,42 @@ func (s *Server) handleReplayEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid event id")
 		return
 	}
-	tag, err := s.pool.Exec(r.Context(), `
-		UPDATE events
-		SET delivery_status = 'pending',
-		    delivery_attempts = 0,
-		    delivery_last_error = '',
-		    next_delivery_at = NOW(),
-		    delivery_locked_until = NULL,
-		    updated_at = NOW()
-		WHERE id = $1 AND org_id = $2
-	`, id, p.OrgID)
-	if err != nil || tag.RowsAffected() == 0 {
+	var direction string
+	if err := s.pool.QueryRow(r.Context(), `SELECT direction FROM events WHERE id = $1 AND org_id = $2`, id, p.OrgID).Scan(&direction); err != nil {
 		writeError(w, http.StatusNotFound, "event not found")
 		return
+	}
+
+	if direction == "outbound" {
+		_, err = s.pool.Exec(r.Context(), `
+			UPDATE event_deliveries
+			SET status = 'pending',
+			    attempts = 0,
+			    last_error = '',
+			    next_attempt_at = NOW(),
+			    locked_until = NULL,
+			    updated_at = NOW()
+			WHERE event_id = $1 AND org_id = $2
+		`, id, p.OrgID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to replay outbound deliveries")
+			return
+		}
+	} else {
+		tag, err := s.pool.Exec(r.Context(), `
+			UPDATE events
+			SET delivery_status = 'pending',
+			    delivery_attempts = 0,
+			    delivery_last_error = '',
+			    next_delivery_at = NOW(),
+			    delivery_locked_until = NULL,
+			    updated_at = NOW()
+			WHERE id = $1 AND org_id = $2
+		`, id, p.OrgID)
+		if err != nil || tag.RowsAffected() == 0 {
+			writeError(w, http.StatusNotFound, "event not found")
+			return
+		}
 	}
 	if s.worker != nil {
 		s.worker.Notify()

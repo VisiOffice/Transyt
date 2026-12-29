@@ -42,6 +42,7 @@ export default function EventsPage() {
   const tz = me?.organization?.timezone;
 
   const provider = searchParams.get("provider") || "";
+  const direction = searchParams.get("direction") || "";
   const deliveryStatus = searchParams.get("delivery_status") || "";
   const accountSlug = searchParams.get("account_slug") || "";
   const eventType = searchParams.get("event_type") || "";
@@ -51,6 +52,7 @@ export default function EventsPage() {
 
   const { data, isLoading, isFetching, refetch } = useEvents({
     provider: provider || undefined,
+    direction: direction || undefined,
     delivery_status: deliveryStatus || undefined,
     account_slug: accountSlug || undefined,
     event_type: eventType || undefined,
@@ -130,6 +132,19 @@ export default function EventsPage() {
       <Card padding={4}>
         <HStack gap={3} wrap="wrap" align="end">
           <Selector
+            label="Direction"
+            isLabelHidden
+            size="sm"
+            width={150}
+            value={direction}
+            onChange={(v) => updateParam("direction", v)}
+            options={[
+              { value: "", label: "All Directions" },
+              { value: "inbound", label: "Inbound" },
+              { value: "outbound", label: "Outbound" },
+            ]}
+          />
+          <Selector
             label="Provider"
             isLabelHidden
             size="sm"
@@ -184,7 +199,7 @@ export default function EventsPage() {
             onChange={(v) => updateParam("event_type", v)}
             hasClear
           />
-          {(provider || deliveryStatus || accountSlug || eventType) && (
+          {(provider || direction || deliveryStatus || accountSlug || eventType) && (
             <Button variant="ghost" size="sm" label="Clear" onClick={resetFilters} />
           )}
         </HStack>
@@ -217,11 +232,14 @@ export default function EventsPage() {
               },
               {
                 key: "endpoint",
-                header: "Endpoint",
+                header: "Source / Endpoint",
                 renderCell: (ev) => (
-                  <Text type="supporting">
-                    {getProviderHint(ev.provider).label} / <span className="mono">{ev.account_slug}</span>
-                  </Text>
+                  <HStack gap={2} align="center">
+                    {ev.direction === "outbound" && <Badge variant="info" label="Outbound" />}
+                    <Text type="supporting">
+                      {getProviderHint(ev.provider).label} / <span className="mono">{ev.account_slug}</span>
+                    </Text>
+                  </HStack>
                 ),
               },
               {

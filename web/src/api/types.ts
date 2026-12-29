@@ -132,6 +132,8 @@ export interface DeliveryAttempt {
 
 export type WebhookEvent = {
   id: string;
+  direction?: "inbound" | "outbound";
+  source?: string;
   external_id: string;
   provider: string;
   account_slug: string;
@@ -178,6 +180,36 @@ export interface AlertSettings {
   alert_on_exhausted: boolean;
   daily_digest_enabled: boolean;
   daily_digest_hour: number;
+}
+
+export type OutboundSubscription = {
+  id: string;
+  destination_type: DestinationType;
+  name: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  condition: string;
+  position: number;
+  payload_template?: string;
+  signing_scheme?: SigningScheme;
+  source_filter: string;
+  event_types: string[];
+  project_id: string | null;
+  metadata?: Record<string, unknown>;
+  has_secret?: boolean;
+  signing_secret?: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export interface PublishEventResult {
+  status: string;
+  duplicate: boolean;
+  event_id: string;
+  source: string;
+  event_type: string;
+  idempotency_key: string;
+  matched_subscriptions: number;
 }
 
 export type APIKey = {

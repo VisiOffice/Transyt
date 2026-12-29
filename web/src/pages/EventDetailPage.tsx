@@ -78,6 +78,7 @@ export default function EventDetailPage() {
           <Stack gap={0.5}>
             <HStack gap={2} align="center">
               <Heading level={1}>{event.event_type}</Heading>
+              {event.direction === "outbound" && <Badge variant="info" label="Outbound" />}
               <Badge variant={statusBadgeVariant(displayStatus)} label={displayStatus} />
             </HStack>
             <Text type="code" color="secondary">{event.id}</Text>
@@ -185,91 +186,105 @@ export default function EventDetailPage() {
         {/* Outgoing Delivery */}
         <Card padding={5}>
           <Stack gap={4}>
-            <Heading level={3}>Outgoing Delivery</Heading>
+            <Heading level={3}>
+              {event.direction === "outbound" ? "Subscriber Deliveries" : "Outgoing Delivery"}
+            </Heading>
 
-            <Stack gap={1}>
-              <Text type="supporting" color="secondary">Destination URL</Text>
-              <Text type="code">
-                {event.delivery_url || "None (notification-only mode)"}
-              </Text>
-            </Stack>
+            {event.direction !== "outbound" && (
+              <>
+                <Stack gap={1}>
+                  <Text type="supporting" color="secondary">Destination URL</Text>
+                  <Text type="code">
+                    {event.delivery_url || "None (notification-only mode)"}
+                  </Text>
+                </Stack>
 
-            <HStack gap={4} wrap="wrap">
-              <Stack gap={0.5}>
-                <Text type="supporting" color="secondary">Attempts</Text>
-                <Text weight="semibold">{event.delivery_attempts}</Text>
-              </Stack>
-              {event.delivery_response_code !== undefined && event.delivery_response_code !== null && (
-                <Stack gap={0.5}>
-                  <Text type="supporting" color="secondary">Last HTTP Status</Text>
-                  <Badge
-                    variant={
-                      event.delivery_response_code >= 200 && event.delivery_response_code < 300
-                        ? "success"
-                        : "error"
-                    }
-                    label={`HTTP ${event.delivery_response_code}`}
+                <HStack gap={4} wrap="wrap">
+                  <Stack gap={0.5}>
+                    <Text type="supporting" color="secondary">Attempts</Text>
+                    <Text weight="semibold">{event.delivery_attempts}</Text>
+                  </Stack>
+                  {event.delivery_response_code !== undefined && event.delivery_response_code !== null && (
+                    <Stack gap={0.5}>
+                      <Text type="supporting" color="secondary">Last HTTP Status</Text>
+                      <Badge
+                        variant={
+                          event.delivery_response_code >= 200 && event.delivery_response_code < 300
+                            ? "success"
+                            : "error"
+                        }
+                        label={`HTTP ${event.delivery_response_code}`}
+                      />
+                    </Stack>
+                  )}
+                  {event.next_delivery_at && event.delivery_status === "pending" && (
+                    <Stack gap={0.5}>
+                      <Text type="supporting" color="secondary">Next Retry</Text>
+                      <Text>{formatTimestamp(event.next_delivery_at, tz)}</Text>
+                    </Stack>
+                  )}
+                </HStack>
+
+                {event.delivery_response_body && (
+                  <CodeBlock
+                    title="Last Response Body"
+                    code={event.delivery_response_body}
+                    maxHeight={180}
+                    width="100%"
                   />
-                </Stack>
-              )}
-              {event.next_delivery_at && event.delivery_status === "pending" && (
-                <Stack gap={0.5}>
-                  <Text type="supporting" color="secondary">Next Retry</Text>
-                  <Text>{formatTimestamp(event.next_delivery_at, tz)}</Text>
-                </Stack>
-              )}
-            </HStack>
+                )}
 
-            {event.delivery_response_body && (
-              <CodeBlock
-                title="Last Response Body"
-                code={event.delivery_response_body}
-                maxHeight={180}
-                width="100%"
-              />
+                <Divider />
+
+                <Stack gap={3}>
+                  <Heading level={4}>Attempt History</Heading>
+                  {(event.delivery_history?.length ?? 0) > 0 ? (
+                    <Stack gap={2}>
+                      {(event.delivery_history || []).map((att) => (
+                        <Card key={att.attempt} padding={3} variant="muted">
+                          <Stack gap={1}>
+                            <HStack justify="between" align="center">
+                              <HStack gap={2} align="center">
+                                <Text weight="semibold">Attempt #{att.attempt}</Text>
+                                <Badge
+                                  variant={att.success ? "success" : "error"}
+                                  label={att.success ? "Success" : "Failed"}
+                                />
+                                {att.status_code && <Text type="code">HTTP {att.status_code}</Text>}
+                              </HStack>
+                              <Text type="supporting" color="secondary">
+                                {formatTimestamp(att.timestamp, tz)}
+                              </Text>
+                            </HStack>
+                            {att.error && (
+                              <Text type="code" color="secondary">{att.error}</Text>
+                            )}
+                          </Stack>
+                        </Card>
+                      ))}
+                    </Stack>
+                  ) : (
+                    <Text type="supporting" color="secondary">No delivery attempts recorded yet.</Text>
+                  )}
+                </Stack>
+              </>
             )}
 
-            <Divider />
-
-            <Stack gap={3}>
-              <Heading level={4}>Attempt History</Heading>
-              {(event.delivery_history?.length ?? 0) > 0 ? (
-                <Stack gap={2}>
-                  {(event.delivery_history || []).map((att) => (
-                    <Card key={att.attempt} padding={3} variant="muted">
-                      <Stack gap={1}>
-                        <HStack justify="between" align="center">
-                          <HStack gap={2} align="center">
-                            <Text weight="semibold">Attempt #{att.attempt}</Text>
-                            <Badge
-                              variant={att.success ? "success" : "error"}
-                              label={att.success ? "Success" : "Failed"}
-                            />
-                            {att.status_code && <Text type="code">HTTP {att.status_code}</Text>}
-                          </HStack>
-                          <Text type="supporting" color="secondary">
-                            {formatTimestamp(att.timestamp, tz)}
-                          </Text>
-                        </HStack>
-                        {att.error && (
-                          <Text type="code" color="secondary">{att.error}</Text>
-                        )}
-                      </Stack>
-                    </Card>
-                  ))}
-                </Stack>
-              ) : (
-                <Text type="supporting" color="secondary">No delivery attempts recorded yet.</Text>
-              )}
-            </Stack>
+            {event.direction === "outbound" && (event.destination_deliveries?.length ?? 0) === 0 && (
+              <Text type="supporting" color="secondary">
+                No active outbound subscriptions matched this event when it was published.
+              </Text>
+            )}
 
             {(event.destination_deliveries?.length ?? 0) > 0 && (
               <>
-                <Divider />
+                {event.direction !== "outbound" && <Divider />}
                 <Stack gap={3}>
-                  <Heading level={4}>
-                    Fan-out Destination Deliveries ({event.destination_deliveries?.length})
-                  </Heading>
+                  {event.direction !== "outbound" && (
+                    <Heading level={4}>
+                      Fan-out Destination Deliveries ({event.destination_deliveries?.length})
+                    </Heading>
+                  )}
                   <Stack gap={2}>
                     {(event.destination_deliveries || []).map((dd) => (
                       <Card key={dd.id} padding={3} variant="muted">

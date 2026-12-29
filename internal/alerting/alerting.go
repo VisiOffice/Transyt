@@ -79,6 +79,7 @@ func (m *Monitor) checkTimeThresholds(ctx context.Context) {
 		FROM destinations d
 		JOIN events e ON e.provider_account_id = d.provider_account_id
 		WHERE d.enabled = TRUE
+		  AND d.provider_account_id IS NOT NULL
 		  AND d.time_threshold_minutes IS NOT NULL
 		  AND d.time_threshold_minutes > 0
 		  AND e.delivery_status = 'pending'

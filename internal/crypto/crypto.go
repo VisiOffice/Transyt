@@ -118,6 +118,15 @@ func RandomToken(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
+// RandomStandardWebhookSecret generates a Standard Webhooks compatible "whsec_<base64>" secret.
+func RandomStandardWebhookSecret() (string, error) {
+	b := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		return "", err
+	}
+	return "whsec_" + base64.StdEncoding.EncodeToString(b), nil
+}
+
 // SHA256Hex returns the lowercase hex SHA-256 hash of s.
 func SHA256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))

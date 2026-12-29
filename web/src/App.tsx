@@ -9,6 +9,7 @@ import { setUnauthorizedHandler } from "./api/client";
 import DashboardPage from "./pages/DashboardPage";
 import EndpointsPage from "./pages/EndpointsPage";
 import EndpointDetailPage from "./pages/EndpointDetailPage";
+import OutboundPage from "./pages/OutboundPage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
 import EventsPage from "./pages/EventsPage";
 import EventDetailPage from "./pages/EventDetailPage";
@@ -50,6 +51,7 @@ export default function App() {
                   <Route index element={<DashboardPage />} />
                   <Route path="/endpoints" element={<EndpointsPage />} />
                   <Route path="/endpoints/:id" element={<EndpointDetailPage />} />
+                  <Route path="/outbound" element={<OutboundPage />} />
                   <Route path="/projects/:id" element={<ProjectDetailPage />} />
                   <Route path="/events" element={<EventsPage />} />
                   <Route path="/events/:id" element={<EventDetailPage />} />

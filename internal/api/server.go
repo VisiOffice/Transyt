@@ -113,11 +113,20 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/stats", s.handleStats)
 
 	apiMux.HandleFunc("GET /api/v1/events", s.handleListEvents)
+	apiMux.HandleFunc("POST /api/v1/events", s.handlePublishEvent)
 	apiMux.HandleFunc("GET /api/v1/events/filters", s.handleEventFilters)
 	apiMux.HandleFunc("POST /api/v1/events/replay_failed", s.handleReplayFailedEvents)
 	apiMux.HandleFunc("GET /api/v1/events/{id}", s.handleGetEvent)
 	apiMux.HandleFunc("POST /api/v1/events/{id}/replay", s.handleReplayEvent)
 	apiMux.HandleFunc("POST /api/v1/events/{id}/deliveries/{delivery_id}/replay", s.handleReplayDestinationDelivery)
+
+	apiMux.HandleFunc("GET /api/v1/subscriptions", s.handleListSubscriptions)
+	apiMux.HandleFunc("POST /api/v1/subscriptions", s.handleCreateSubscription)
+	apiMux.HandleFunc("GET /api/v1/subscriptions/{id}", s.handleGetSubscription)
+	apiMux.HandleFunc("PATCH /api/v1/subscriptions/{id}", s.handleUpdateSubscription)
+	apiMux.HandleFunc("DELETE /api/v1/subscriptions/{id}", s.handleDeleteSubscription)
+	apiMux.HandleFunc("POST /api/v1/subscriptions/{id}/rotate_secret", s.handleRotateSubscriptionSecret)
+	apiMux.HandleFunc("POST /api/v1/subscriptions/{id}/test", s.handleTestSubscription)
 
 	apiMux.HandleFunc("GET /api/v1/api_keys", s.handleListAPIKeys)
 	apiMux.HandleFunc("POST /api/v1/api_keys", s.handleCreateAPIKey)

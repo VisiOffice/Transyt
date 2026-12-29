@@ -174,6 +174,7 @@ func (w *Worker) claimBatch(ctx context.Context, limit int) ([]queuedEvent, erro
 			SELECT id
 			FROM events
 			WHERE delivery_status = 'pending'
+			  AND provider_account_id IS NOT NULL
 			  AND (next_delivery_at IS NULL OR next_delivery_at <= NOW())
 			  AND (delivery_locked_until IS NULL OR delivery_locked_until <= NOW())
 			ORDER BY next_delivery_at ASC NULLS FIRST, received_at ASC
