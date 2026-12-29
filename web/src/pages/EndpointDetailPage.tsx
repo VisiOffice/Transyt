@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
-import { Stack, HStack } from "@astryxdesign/core/Stack";
+import { Stack, HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Card } from "@astryxdesign/core/Card";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -24,6 +24,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { Table } from "@astryxdesign/core/Table";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -44,7 +45,7 @@ import {
   useUpdateProviderAccount,
 } from "../api/hooks";
 import type { AlertMode, Destination, DestinationType, SigningScheme, TestDeliveryResult, WebhookEvent } from "../api/types";
-import { formatTimestamp, getProviderHint, statusDotVariant } from "../lib/format";
+import { formatTimestamp, getProviderHint, maskSecret, statusDotVariant } from "../lib/format";
 
 export default function EndpointDetailPage() {
   const { id = "" } = useParams();
@@ -75,6 +76,7 @@ export default function EndpointDetailPage() {
   const [newSigningSecret, setNewSigningSecret] = useState("");
   const [skipSig, setSkipSig] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
   const [showDeliverySecret, setShowDeliverySecret] = useState(false);
   const [testResult, setTestResult] = useState<TestDeliveryResult | null>(null);
 
@@ -118,6 +120,10 @@ export default function EndpointDetailPage() {
   const hint = getProviderHint(account.provider);
   const effectiveURL = account.delivery_url || account.project_delivery_url;
   const tz = me?.organization?.timezone;
+  const hasSecret = Boolean(account.webhook_secret);
+  const needsSecret = hint.authMode === "hmac";
+  const setupChanged =
+    skipSig !== account.skip_signature_verification || newSigningSecret.trim() !== "";
 
   const openCreateDest = () => {
     setEditingDest(null);
@@ -197,15 +203,26 @@ export default function EndpointDetailPage() {
   };
 
   const handleSaveSetup = async () => {
+    const secret = skipSig ? "" : newSigningSecret.trim();
     try {
       await updateAccount.mutateAsync({
         skip_signature_verification: skipSig,
-        signing_secret_current: newSigningSecret.trim() || undefined,
+        signing_secret_current: secret || undefined,
       });
       setNewSigningSecret("");
-      showToast({ body: "Verification settings saved" });
+      showToast({ body: secret ? "Signing secret saved" : "Verification settings saved" });
     } catch (err) {
       showToast({ type: "error", body: err instanceof Error ? err.message : "Save failed" });
+    }
+  };
+
+  const handleRotateSecret = async () => {
+    try {
+      await rotateSecret.mutateAsync();
+      setConfirmRotate(false);
+      showToast({ body: "New signing secret generated. The previous one is still accepted." });
+    } catch (err) {
+      showToast({ type: "error", body: err instanceof Error ? err.message : "Rotate failed" });
     }
   };
 
@@ -279,16 +296,18 @@ export default function EndpointDetailPage() {
             <Stack gap={4}>
               <Heading level={3}>Ingest URL</Heading>
               <HStack gap={2} align="end">
-                <TextInput
-                  label="Configure this URL in your provider's webhook dashboard"
-                  value={
-                    hint.authMode === "url_key" && account.webhook_secret
-                      ? `${account.webhook_url}?key=${account.webhook_secret}`
-                      : account.webhook_url
-                  }
-                  isReadOnly
-                  width="100%"
-                />
+                <StackItem size="fill">
+                  <TextInput
+                    label="Configure this URL in your provider's webhook dashboard"
+                    value={
+                      hint.authMode === "url_key" && account.webhook_secret
+                        ? `${account.webhook_url}?key=${account.webhook_secret}`
+                        : account.webhook_url
+                    }
+                    isReadOnly
+                    width="100%"
+                  />
+                </StackItem>
                 <Button
                   variant="secondary"
                   label="Copy"
@@ -319,55 +338,71 @@ export default function EndpointDetailPage() {
 
               {!skipSig && (
                 <>
+                  {!hasSecret && needsSecret && (
+                    <Banner
+                      status="warning"
+                      title="No signing secret saved"
+                      description={`Events from ${hint.label} are rejected until you paste its signing secret below and save.`}
+                    />
+                  )}
+
                   <HStack gap={2} align="end">
-                    <TextInput
-                      label="Current signing secret"
-                      value={
-                        showWebhookSecret
-                          ? account.webhook_secret || ""
-                          : "••••••••••••••••••••••••••••••••"
-                      }
-                      isReadOnly
-                      width="100%"
-                    />
+                    <StackItem size="fill">
+                      <TextInput
+                        label="Current signing secret"
+                        value={
+                          showWebhookSecret
+                            ? account.webhook_secret || ""
+                            : maskSecret(account.webhook_secret)
+                        }
+                        placeholder="None saved"
+                        autoComplete="off"
+                        isReadOnly
+                        width="100%"
+                      />
+                    </StackItem>
+                    {hasSecret && (
+                      <>
+                        <Button
+                          variant="secondary"
+                          isIconOnly
+                          label={showWebhookSecret ? "Hide secret" : "Show secret"}
+                          icon={showWebhookSecret ? <EyeOff size={15} /> : <Eye size={15} />}
+                          onClick={() => setShowWebhookSecret((v) => !v)}
+                        />
+                        <Button
+                          variant="secondary"
+                          isIconOnly
+                          label="Copy secret"
+                          icon={<Copy size={15} />}
+                          onClick={() => {
+                            navigator.clipboard.writeText(account.webhook_secret || "");
+                            showToast({ body: "Signing secret copied" });
+                          }}
+                        />
+                      </>
+                    )}
                     <Button
                       variant="secondary"
-                      isIconOnly
-                      label={showWebhookSecret ? "Hide secret" : "Show secret"}
-                      icon={showWebhookSecret ? <EyeOff size={15} /> : <Eye size={15} />}
-                      onClick={() => setShowWebhookSecret((s) => !s)}
-                    />
-                    <Button
-                      variant="secondary"
-                      isIconOnly
-                      label="Copy secret"
-                      icon={<Copy size={15} />}
-                      onClick={() => {
-                        navigator.clipboard.writeText(account.webhook_secret || "");
-                        showToast({ body: "Signing secret copied" });
-                      }}
-                    />
-                    <Button
-                      variant="secondary"
-                      label="Rotate"
+                      label={hasSecret ? "Rotate" : "Generate"}
                       icon={<RefreshCw size={15} />}
                       isLoading={rotateSecret.isPending}
-                      onClick={async () => {
-                        await rotateSecret.mutateAsync();
-                        showToast({
-                          body: "Rotated secret (previous secret remains accepted for zero-downtime cutover)",
-                        });
-                      }}
+                      onClick={() => setConfirmRotate(true)}
                     />
                   </HStack>
 
                   <TextInput
-                    label="Set custom signing secret from provider dashboard"
+                    label={hasSecret ? "Replace signing secret" : "Add signing secret"}
                     type="password"
+                    autoComplete="new-password"
                     value={newSigningSecret}
                     onChange={setNewSigningSecret}
-                    placeholder="Paste whsec_... or provider secret (previous secret is kept automatically)"
-                    isOptional
+                    placeholder={`Paste the signing secret from ${hint.label}`}
+                    description={
+                      hasSecret
+                        ? "Clears after saving. The secret it replaces is still accepted."
+                        : "Clears after saving, then shows above."
+                    }
                   />
                 </>
               )}
@@ -377,6 +412,7 @@ export default function EndpointDetailPage() {
                   variant="primary"
                   label="Save verification settings"
                   isLoading={updateAccount.isPending}
+                  isDisabled={!setupChanged}
                   onClick={handleSaveSetup}
                 />
               </HStack>
@@ -408,17 +444,21 @@ export default function EndpointDetailPage() {
               />
 
               <HStack gap={2} align="end">
-                <TextInput
-                  label="Endpoint delivery secret (X-Transyt-Signature)"
-                  value={
-                    showDeliverySecret
-                      ? account.delivery_secret || ""
-                      : "••••••••••••••••••••••••••••••••"
-                  }
-                  description="Project delivery secret takes precedence when this endpoint belongs to a project."
-                  isReadOnly
-                  width="100%"
-                />
+                <StackItem size="fill">
+                  <TextInput
+                    label="Endpoint delivery secret (X-Transyt-Signature)"
+                    value={
+                      showDeliverySecret
+                        ? account.delivery_secret || ""
+                        : maskSecret(account.delivery_secret)
+                    }
+                    description="Project delivery secret takes precedence when this endpoint belongs to a project."
+                    placeholder="None saved"
+                    autoComplete="off"
+                    isReadOnly
+                    width="100%"
+                  />
+                </StackItem>
                 <Button
                   variant="secondary"
                   isIconOnly
@@ -640,6 +680,16 @@ export default function EndpointDetailPage() {
       )}
 
       {/* Add / Edit Destination Dialog */}
+      <AlertDialog
+        isOpen={confirmRotate}
+        onOpenChange={setConfirmRotate}
+        title={hasSecret ? "Replace with a random secret?" : "Generate a random secret?"}
+        description={`Only do this if ${hint.label} lets you enter your own secret. If ${hint.label} gives you the secret, paste it on this page instead, or new events may be rejected.`}
+        actionLabel={hasSecret ? "Rotate secret" : "Generate secret"}
+        isActionLoading={rotateSecret.isPending}
+        onAction={handleRotateSecret}
+      />
+
       <Dialog isOpen={destModalOpen} onOpenChange={setDestModalOpen} width={580} purpose="form">
         <DialogHeader
           title={editingDest ? "Edit destination" : "Add destination"}

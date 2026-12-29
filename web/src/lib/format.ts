@@ -15,6 +15,12 @@ export function formatTimestamp(iso: string | null | undefined, timeZone?: strin
   }
 }
 
+/** Masks a secret, keeping the last 4 characters of longer ones. Empty when none is saved. */
+export function maskSecret(secret: string | null | undefined): string {
+  if (!secret) return "";
+  return "•".repeat(12) + (secret.length >= 16 ? secret.slice(-4) : "");
+}
+
 export function statusBadgeVariant(
   status: string
 ): "success" | "error" | "warning" | "info" | "neutral" {
@@ -70,7 +76,7 @@ const PROVIDER_HINTS: Record<string, ProviderHint> = {
   signalwire: {
     label: "SignalWire",
     authMode: "hmac",
-    note: "Uses SignalWire / Twilio HMAC signature over the full request URL and form body.",
+    note: "Paste the Signing Key from SignalWire → API Credentials, not the API token. Ingest URLs ending in /sms or /voice also work.",
   },
   lob: { label: "Lob", authMode: "hmac" },
   ses: {
