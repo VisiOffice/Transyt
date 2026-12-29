@@ -21,7 +21,8 @@ export function useMe() {
     queryKey: ["me"],
     queryFn: () => apiRequest<MeResponse>("/me"),
     retry: false,
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 }
 

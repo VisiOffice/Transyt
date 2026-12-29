@@ -1,5 +1,11 @@
 const ADMIN_TOKEN_STORAGE_KEY = "transyt_admin_token";
 
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  onUnauthorizedHandler = fn;
+}
+
 export class APIError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -62,6 +68,9 @@ export async function apiRequest<T>(
   }
 
   if (!res.ok) {
+    if (res.status === 401 && path !== "/me" && onUnauthorizedHandler) {
+      onUnauthorizedHandler();
+    }
     const msg =
       (parsed as { error?: string; message?: string })?.error ||
       (parsed as { message?: string })?.message ||

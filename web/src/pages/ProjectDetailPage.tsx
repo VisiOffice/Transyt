@@ -26,7 +26,7 @@ export default function ProjectDetailPage() {
   const navigate = useNavigate();
   const showToast = useToast();
 
-  const { data: project, isLoading } = useProject(id);
+  const { data: project, isLoading, error } = useProject(id);
   const { data: accounts } = useProviderAccounts();
   const updateProject = useUpdateProject(id);
   const rotateSecret = useRotateProjectSecret(id);
@@ -54,10 +54,19 @@ export default function ProjectDetailPage() {
   }
 
   if (!project) {
+    const isAuthErr =
+      error && typeof error === "object" && "status" in error && (error as { status?: number }).status === 401;
     return (
       <EmptyState
-        title="Project not found"
-        actions={<Button label="Back to Endpoints" onClick={() => navigate("/endpoints")} />}
+        title={isAuthErr ? "Session expired" : "Project not found"}
+        description={isAuthErr ? "Please sign in again to continue." : undefined}
+        actions={
+          isAuthErr ? (
+            <Button label="Sign in" onClick={() => window.location.reload()} />
+          ) : (
+            <Button label="Back to Endpoints" onClick={() => navigate("/endpoints")} />
+          )
+        }
       />
     );
   }

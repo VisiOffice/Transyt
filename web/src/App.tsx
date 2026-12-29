@@ -5,6 +5,7 @@ import { LayerProvider } from "@astryxdesign/core/Layer";
 import { neutralTheme } from "@astryxdesign/theme-neutral";
 import { AuthGate } from "./components/AuthGate";
 import { AppLayout } from "./components/AppLayout";
+import { setUnauthorizedHandler } from "./api/client";
 import DashboardPage from "./pages/DashboardPage";
 import EndpointsPage from "./pages/EndpointsPage";
 import EndpointDetailPage from "./pages/EndpointDetailPage";
@@ -19,9 +20,22 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: (failureCount, error) => {
+        if (error && typeof error === "object" && "status" in error) {
+          const status = (error as { status?: number }).status;
+          if (status === 401 || status === 403 || status === 404) return false;
+        }
+        return failureCount < 1;
+      },
     },
   },
+});
+
+setUnauthorizedHandler(() => {
+  queryClient.invalidateQueries({ queryKey: ["me"] });
+  queryClient.removeQueries({
+    predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[0] !== "health",
+  });
 });
 
 export default function App() {
