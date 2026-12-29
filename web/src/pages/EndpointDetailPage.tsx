@@ -77,6 +77,7 @@ export default function EndpointDetailPage() {
   const [skipSig, setSkipSig] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
+  const [replacingSecret, setReplacingSecret] = useState(false);
   const [showDeliverySecret, setShowDeliverySecret] = useState(false);
   const [testResult, setTestResult] = useState<TestDeliveryResult | null>(null);
 
@@ -210,6 +211,7 @@ export default function EndpointDetailPage() {
         signing_secret_current: secret || undefined,
       });
       setNewSigningSecret("");
+      setReplacingSecret(false);
       showToast({ body: secret ? "Signing secret saved" : "Verification settings saved" });
     } catch (err) {
       showToast({ type: "error", body: err instanceof Error ? err.message : "Save failed" });
@@ -382,6 +384,17 @@ export default function EndpointDetailPage() {
                         />
                       </>
                     )}
+                    {hasSecret && (
+                      <Button
+                        variant="secondary"
+                        label={replacingSecret ? "Cancel" : "Replace"}
+                        icon={replacingSecret ? undefined : <Pencil size={15} />}
+                        onClick={() => {
+                          setNewSigningSecret("");
+                          setReplacingSecret((v) => !v);
+                        }}
+                      />
+                    )}
                     <Button
                       variant="secondary"
                       label={hasSecret ? "Rotate" : "Generate"}
@@ -391,19 +404,21 @@ export default function EndpointDetailPage() {
                     />
                   </HStack>
 
-                  <TextInput
-                    label={hasSecret ? "Replace signing secret" : "Add signing secret"}
-                    type="password"
-                    autoComplete="new-password"
-                    value={newSigningSecret}
-                    onChange={setNewSigningSecret}
-                    placeholder={`Paste the signing secret from ${hint.label}`}
-                    description={
-                      hasSecret
-                        ? "Clears after saving. The secret it replaces is still accepted."
-                        : "Clears after saving, then shows above."
-                    }
-                  />
+                  {(!hasSecret || replacingSecret) && (
+                    <TextInput
+                      label={hasSecret ? "New signing secret" : "Add signing secret"}
+                      type="password"
+                      autoComplete="new-password"
+                      value={newSigningSecret}
+                      onChange={setNewSigningSecret}
+                      placeholder={`Paste the signing secret from ${hint.label}`}
+                      description={
+                        hasSecret
+                          ? "The current secret is still accepted after you save."
+                          : "Shows above once saved."
+                      }
+                    />
+                  )}
                 </>
               )}
 
