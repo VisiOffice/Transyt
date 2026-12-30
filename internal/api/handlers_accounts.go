@@ -246,6 +246,12 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request, forcedPro
 	s.renderAccountDetail(w, r, p.OrgID, id, http.StatusCreated)
 }
 
+// encryptPastedSecret trims the whitespace pasted secrets often carry, which
+// would otherwise break every signature check, and encrypts the result.
+func (s *Server) encryptPastedSecret(raw string) (string, error) {
+	return s.box.Encrypt(strings.TrimSpace(raw))
+}
+
 func (s *Server) handleUpdateAccount(w http.ResponseWriter, r *http.Request) {
 	p := mustPrincipal(r)
 	if !p.HasScope("write") {
@@ -277,14 +283,14 @@ func (s *Server) handleUpdateAccount(w http.ResponseWriter, r *http.Request) {
 
 	var newSigEnc *string
 	if body.SigningSecretCurrent != nil {
-		enc, err := s.box.Encrypt(*body.SigningSecretCurrent)
+		enc, err := s.encryptPastedSecret(*body.SigningSecretCurrent)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to encrypt signing secret")
 			return
 		}
 		newSigEnc = &enc
 	} else if body.WebhookSecret != nil {
-		enc, err := s.box.Encrypt(*body.WebhookSecret)
+		enc, err := s.encryptPastedSecret(*body.WebhookSecret)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to encrypt signing secret")
 			return
