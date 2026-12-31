@@ -83,3 +83,30 @@ func TestIngestLegacyAdminEndpointsAuthAndDisabled(t *testing.T) {
 		t.Fatalf("expected 404 with invalid UUID and valid token, got %d", recBadID.Code)
 	}
 }
+
+func TestIngestAcceptsAnyConfiguredAdminToken(t *testing.T) {
+	status := func(tokens, sent string) int {
+		req := httptest.NewRequest(http.MethodPost, "/admin/events/not-a-uuid/ack", nil)
+		req.Header.Set("X-Admin-Token", sent)
+		rec := httptest.NewRecorder()
+		NewIngestServer(nil, nil, 0, tokens).Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	// A valid token gets past auth and stops at the invalid event ID (404).
+	for _, sent := range []string{"old", "quarry", "haven"} {
+		if got := status("old, quarry,,haven\n", sent); got != http.StatusNotFound {
+			t.Errorf("token %q: got %d, want 404", sent, got)
+		}
+	}
+	for _, sent := range []string{"", ",", "wrong", "old, quarry", "old,quarry"} {
+		if got := status("old, quarry,,haven", sent); got != http.StatusUnauthorized {
+			t.Errorf("token %q: got %d, want 401", sent, got)
+		}
+	}
+}
+
+func TestIngestAdminDisabledWhenTokenListIsBlank(t *testing.T) {
+	if n := len(NewIngestServer(nil, nil, 0, " , ,").legacyAdminTokens); n != 0 {
+		t.Fatalf("got %d tokens from a blank list, want 0", n)
+	}
+}
